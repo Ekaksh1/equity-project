@@ -7,10 +7,6 @@ from tqdm import tqdm
 
 from global_constants import PROCESS_DATA_FILE_PATH
 
-
-
-
-
 def step1(csv_file_path: str, threshold: float = 50e9):
     """
     Filters equity symbols from a CSV file based on a minimum market capitalization threshold and saves the filtered results to an Excel file.
