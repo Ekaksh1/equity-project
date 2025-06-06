@@ -5,6 +5,8 @@ import humanize
 from pathlib import Path
 from tqdm import tqdm
 
+from global_constants import PROCESS_DATA_FILE_PATH
+
 csv_file_path = r'C:\Users\ekaks\OneDrive\Documents\equity project\MW-NIFTY-TOTAL-MARKET-04-Jun-2025.csv'
 
 # Read the CSV file
@@ -21,14 +23,9 @@ for index, row in tqdm(df.iterrows(), desc="Processing symbols", total=len(df)):
     if ticker.market_capitalization < 50e9:
         continue
     filtered_symbols.append(ticker.model_dump(mode='json'))
-    
-
-# Save the filtered symbols to a new excel file
-output_file_path = Path(Path().absolute(), 'data', 'filtered_symbols.xlsx').absolute()
-print(f"Filtered symbols will be saved to: {output_file_path}")
 
 filtered_df = pd.DataFrame(filtered_symbols)
-filtered_df.to_excel(output_file_path, index=False)
+filtered_df.to_excel(PROCESS_DATA_FILE_PATH, index=False)
 
 
 
