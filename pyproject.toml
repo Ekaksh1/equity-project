@@ -13,3 +13,8 @@ dependencies = [
     "tqdm>=4.67.1",
     "yfinance>=0.2.61",
 ]
+
+[dependency-groups]
+dev = [
+    "pre-commit>=4.2.0",
+]
