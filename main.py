@@ -1,3 +1,5 @@
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import pandas as pd
@@ -55,14 +57,40 @@ def step1(csv_file_path: str, threshold: float = 50e9):
 
 
 def step2():
-    ticker = EquityTicker(symbol="RELIANCE.NS")
-    analysis = FundamentalAnalysis(ticker)
-    value = analysis._operating_cash_flow()
-    print(value)
+    df = pd.read_excel(PROCESS_DATA_FILE_PATH)
+    f1_score_column = f"piotroski_f1_{EquityTicker.get_latest_year()}"
+
+    if f1_score_column not in df.columns:
+        df[f1_score_column] = 0.0
+
+    with ProcessPoolExecutor(max_workers=multiprocessing.cpu_count()) as executor:
+        futures = [
+            executor.submit(calculate_f1_score, (index, row), f1_score_column)
+            for index, row in df.iterrows()
+        ]
+        pbar = tqdm(futures, desc="Calculating F1 Scores", total=len(df))
+        for future in pbar:
+            index, symbol, f1_score = future.result()
+            df.at[index, f1_score_column] = f1_score
+            pbar.set_description(f"Calculating F1 Scores for {symbol}")
+
+    df.to_excel(PROCESS_DATA_FILE_PATH, index=False)
+
+
+def calculate_f1_score(index_row):
+    index, row = index_row
+    try:
+        symbol = row["symbol"]
+        ticker = EquityTicker(symbol=symbol)
+        fundamental_analysis = FundamentalAnalysis(ticker)
+        return index, symbol, fundamental_analysis.piotroski_f1_score()
+    except Exception as e:
+        print(f"Error processing {symbol}: {e}")
+        return index, symbol, None
 
 
 if __name__ == "__main__":
-    # csv_file_path = r'C:\Users\ekaks\OneDrive\Documents\equity project\MW-NIFTY-TOTAL-MARKET-04-Jun-2025.csv'
+    # csv_file_path = r"C:\Users\ekaks\OneDrive\Documents\equity project\MW-NIFTY-TOTAL-MARKET-04-Jun-2025.csv"
     # threshold = 50e9  # 50 billion
     # step1(csv_file_path, threshold)
     step2()

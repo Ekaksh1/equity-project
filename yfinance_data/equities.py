@@ -76,3 +76,23 @@ class EquityTicker(BaseModel):
         """Fetches the cash flow statement data for the ticker."""
         ticker = yf.Ticker(self.full_symbol)
         return ticker.cashflow
+
+    @staticmethod
+    def get_latest_year() -> int:
+        ticker = EquityTicker(symbol="RELIANCE.NS")
+        balance_sheet = ticker.get_balance_sheet()
+
+        # get the first column for latest year
+        latest_year = balance_sheet.columns[0] if not balance_sheet.empty else None
+        if latest_year is None:
+            raise ValueError("No balance sheet data available for symbol:")
+
+        # convert timestamp to year
+        if isinstance(latest_year, str):
+            latest_year = pd.to_datetime(latest_year).year
+        elif isinstance(latest_year, pd.Timestamp):
+            latest_year = latest_year.year
+        else:
+            raise ValueError("Unexpected type for latest_year:", type(latest_year))
+
+        return latest_year
