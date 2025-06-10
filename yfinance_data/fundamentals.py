@@ -27,7 +27,7 @@ class FundamentalAnalysis:
         total_assets = float(self.get_value(balance_sheet, "Total Assets", year)) or 0.0
 
         r_o_a = net_income / total_assets if total_assets != 0 else 0.0
-        return int(r_o_a > 0.5)
+        return int(r_o_a > 0.0)  # Return 1 if positive, else 0
 
     # 2
     def _operating_cash_flow(self) -> float:

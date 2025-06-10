@@ -1,5 +1,6 @@
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -58,14 +59,20 @@ def step1(csv_file_path: str, threshold: float = 50e9):
 
 def step2():
     df = pd.read_excel(PROCESS_DATA_FILE_PATH)
-    f1_score_column = f"piotroski_f1_{EquityTicker.get_latest_year()}"
+    try:
+        latest_year = EquityTicker.get_latest_year()
+    except Exception as e:
+        raise RuntimeError(
+            "Failed to retrieve the latest year for financial data. Ensure that the EquityTicker class is properly configured."
+        ) from e
 
+    f1_score_column = f"piotroski_f1_{latest_year}"
     if f1_score_column not in df.columns:
         df[f1_score_column] = 0.0
 
-    with ProcessPoolExecutor(max_workers=multiprocessing.cpu_count()) as executor:
+    with ProcessPoolExecutor(max_workers=multiprocessing.cpu_count() - 1) as executor:
         futures = [
-            executor.submit(calculate_f1_score, (index, row), f1_score_column)
+            executor.submit(calculate_f1_score, index, row)
             for index, row in df.iterrows()
         ]
         pbar = tqdm(futures, desc="Calculating F1 Scores", total=len(df))
@@ -74,13 +81,20 @@ def step2():
             df.at[index, f1_score_column] = f1_score
             pbar.set_description(f"Calculating F1 Scores for {symbol}")
 
+    # Backup the existing file if it exists
+    if Path(PROCESS_DATA_FILE_PATH).exists():
+        # Create a backup with a timestamp
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_path = PROCESS_DATA_FILE_PATH.with_suffix(f".backup {timestamp}.xlsx")
+        Path(PROCESS_DATA_FILE_PATH).rename(backup_path)
+        print(f"Existing file backed up as {backup_path}")
+
     df.to_excel(PROCESS_DATA_FILE_PATH, index=False)
 
 
-def calculate_f1_score(index_row):
-    index, row = index_row
+def calculate_f1_score(index: int, row: pd.Series):
     try:
-        symbol = row["symbol"]
+        symbol = row["symbol"] or "Unknown"
         ticker = EquityTicker(symbol=symbol)
         fundamental_analysis = FundamentalAnalysis(ticker)
         return index, symbol, fundamental_analysis.piotroski_f1_score()
