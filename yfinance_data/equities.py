@@ -96,3 +96,11 @@ class EquityTicker(BaseModel):
             raise ValueError("Unexpected type for latest_year:", type(latest_year))
 
         return latest_year
+
+    def get_historical_data(self, years_ago: int = 1) -> pd.DataFrame:
+        """Fetches historical data for the ticker."""
+        ticker = yf.Ticker(self.full_symbol)
+        end_date = pd.Timestamp.now()
+        start_date = end_date - pd.DateOffset(years=years_ago)
+        historical_data = ticker.history(start=start_date, end=end_date)
+        return historical_data
