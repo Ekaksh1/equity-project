@@ -1,8 +1,11 @@
+from datetime import datetime
 from typing import Optional
 
 import pandas as pd
 import yfinance as yf
 from pydantic import BaseModel, Field
+
+from global_constants import LATEST_FINANCIAL_YEAR
 
 
 class EquityTicker(BaseModel):
@@ -77,25 +80,29 @@ class EquityTicker(BaseModel):
         ticker = yf.Ticker(self.full_symbol)
         return ticker.cashflow
 
-    @staticmethod
-    def get_latest_year() -> int:
-        ticker = EquityTicker(symbol="RELIANCE.NS")
-        balance_sheet = ticker.get_balance_sheet()
+    def get_latest_year(self) -> Optional[int]:
+        balance_sheet = self.get_balance_sheet()
 
         # get the first column for latest year
-        latest_year = balance_sheet.columns[0] if not balance_sheet.empty else None
-        if latest_year is None:
+        latest_year_str = balance_sheet.columns[0] if not balance_sheet.empty else None
+        if latest_year_str is None:
             raise ValueError("No balance sheet data available for symbol:")
 
         # convert timestamp to year
-        if isinstance(latest_year, str):
-            latest_year = pd.to_datetime(latest_year).year
-        elif isinstance(latest_year, pd.Timestamp):
-            latest_year = latest_year.year
-        else:
-            raise ValueError("Unexpected type for latest_year:", type(latest_year))
+        latest_year: pd.Timestamp = pd.to_datetime(latest_year_str)
 
-        return latest_year
+        # check if the year and month is not very old
+        # cut off data is Q2 end of year
+        # also should not be older than the latest financial year - 1 before Q2 end
+        if datetime.now().month > 6:
+            if latest_year.year != LATEST_FINANCIAL_YEAR:
+                return None
+        elif datetime.now().month <= 6:
+            if latest_year.year < LATEST_FINANCIAL_YEAR - 1:
+                return None
+
+        # return the year
+        return latest_year.year
 
     def get_historical_data(self, years_ago: int = 1) -> pd.DataFrame:
         """Fetches historical data for the ticker."""

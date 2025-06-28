@@ -170,6 +170,10 @@ class FundamentalAnalysis:
         Calculate the Piotroski F-Score for the ticker.
         The F-Score is a score between 0 and 9 based on the financial health of the company.
         """
+        # Check if the ticker has valid historical data
+        if self.ticker.get_latest_year() is None:
+            return 0.0
+
         profitability_score = 0
         profitability_score += self._return_on_assets()
         profitability_score += self._operating_cash_flow()
