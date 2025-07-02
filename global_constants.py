@@ -8,6 +8,9 @@ PROCESS_DATA_FILE_PATH: Path = Path(
 
 F1_THRESHOLD: float = 30
 PIOTROSKI_F1_SCORE_COLUMN: str = "Piotroski F1 Score"
+PIOTROSKI_F1_SCORE_DATE_COLUMN: str = "Piotroski F1 Score Date"
+BREAKOUT_TYPE_COLUMN: str = "{breakout_type}"
+BREAKOUT_DATE_COLUMN: str = "{breakout_type} Breakout Date"
 
 
 def _get_latest_financial_year(date: Union[datetime, None] = None) -> int:

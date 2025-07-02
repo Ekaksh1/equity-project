@@ -1,38 +1,36 @@
+import concurrent.futures
 import multiprocessing
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import shutil
+from concurrent.futures import Future
 from datetime import datetime
 from pathlib import Path
 
+import luigi
 import pandas as pd
 from tqdm import tqdm
 
 from global_constants import (
+    BREAKOUT_DATE_COLUMN,
+    BREAKOUT_TYPE_COLUMN,
     F1_THRESHOLD,
     PIOTROSKI_F1_SCORE_COLUMN,
+    PIOTROSKI_F1_SCORE_DATE_COLUMN,
     PROCESS_DATA_FILE_PATH,
 )
 from yfinance_data.equities import EquityTicker
 from yfinance_data.fundamentals import FundamentalAnalysis
 
+max_workers = multiprocessing.cpu_count() - 1
 
-def mcap_filter(csv_file_path: str, threshold: float = 50e9):
-    """
-    Filters equity symbols from a CSV file based on a minimum market capitalization threshold and saves the filtered results to an Excel file.
-    Args:
-        csv_file_path (str): The file path to the input CSV file containing equity symbols and related data.
-        threshold (float, optional): The minimum market capitalization required for a symbol to be included in the output. Defaults to 50e9.
-    Raises:
-        FileNotFoundError: If the specified CSV file does not exist.
-    Process:
-        - Reads the CSV file and cleans column names.
-        - Iterates through each row, creating an EquityTicker object for each symbol.
-        - Filters out symbols with market capitalization below the threshold.
-        - Saves the filtered symbols to an Excel file specified by PROCESS_DATA_FILE_PATH.
-    Notes:
-        - Prints a message if no symbols meet the threshold criteria.
-        - Assumes the existence of the EquityTicker class and PROCESS_DATA_FILE_PATH constant.
-    """
 
+def get_equity_info(symbol: str) -> float:
+    """
+    Returns the market capitalization of the given symbol.
+    """
+    return EquityTicker(symbol=symbol).model_dump()
+
+
+def gather_equity_info(csv_file_path: str):
     if not Path(csv_file_path).exists():
         raise FileNotFoundError(f"The file {csv_file_path} does not exist.")
 
@@ -46,58 +44,70 @@ def mcap_filter(csv_file_path: str, threshold: float = 50e9):
     output_df = pd.DataFrame()
     if Path(PROCESS_DATA_FILE_PATH).exists():
         output_df = pd.read_excel(PROCESS_DATA_FILE_PATH)
+    existing_symbols = (
+        output_df["symbol"].tolist() if "symbol" in output_df.columns else []
+    )
 
-    with ThreadPoolExecutor(max_workers=10) as executor:
-        futures = {}
-        filtered_symbols = []
+    with concurrent.futures.ProcessPoolExecutor(max_workers=max_workers) as executor:
+        futures: dict[str, Future[dict]] = {}
 
         # Submit tasks to the executor
-        for _, row in tqdm(df.iterrows(), desc="Processing symbols", total=len(df)):
-            symbol = row["SYMBOL"]
-
-            # Skip if the symbol is already in the output DataFrame
-            if symbol in output_df["symbol"].values:
-                continue
-
-            futures[
-                executor.submit(EquityTicker(symbol=symbol).market_capitalization)
-            ] = symbol
+        futures = {
+            row["SYMBOL"]: executor.submit(get_equity_info, symbol=row["SYMBOL"])
+            for _, row in df.iterrows()
+            if row["SYMBOL"] not in existing_symbols
+        }
 
         # Process the results as they complete
-        for future in tqdm(as_completed(futures), total=len(futures)):
-            result = future.result()
-            symbol = futures[future]
-            # Filter out symbols with market capitalization below the threshold
-            if result >= threshold:
-                ticker = EquityTicker(symbol=symbol)
-                filtered_symbols.append(ticker.model_dump(mode="json"))
+        all_results = []
+        pbar = tqdm(total=len(futures), desc="Updating market capitalization")
+        for symbol, future in futures.items():
+            try:
+                result: dict = future.result()
+                pbar.update(1)
+                if result:
+                    all_results.append(result)
+            except Exception as e:
+                print(f"Error processing {symbol}: {e}")
+    pbar.close()
 
-    # save the filtered symbols to an Excel file
-    if not filtered_symbols:
-        print("No symbols found with market capitalization greater than 50 billion.")
-        return
-    filtered_df = pd.DataFrame(filtered_symbols)
-    filtered_df.to_excel(PROCESS_DATA_FILE_PATH, index=False)
+    # create new DataFrame from all_results
+    if all_results:
+        new_df = pd.DataFrame(all_results)
+        output_df = pd.concat([output_df, new_df], ignore_index=True)
+        output_df.to_excel(PROCESS_DATA_FILE_PATH, index=False)
 
 
-def f1_calculator():
+def get_f1_score(symbol: str) -> float:
+    """
+    Returns the Piotroski F-Score for the given symbol.
+    """
+    try:
+        ticker = EquityTicker(symbol=symbol)
+        analysis = FundamentalAnalysis(ticker)
+        return analysis.piotroski_f1_score()
+    except Exception as e:
+        print(f"Error calculating F1 Score for {symbol}: {e}")
+        return 0.0  # Return a default value in case of error
+
+
+def f1_calculator(mcap_threshold: float = 50e9):
     df = pd.read_excel(PROCESS_DATA_FILE_PATH)
     df[PIOTROSKI_F1_SCORE_COLUMN] = 0.0
+    df[PIOTROSKI_F1_SCORE_DATE_COLUMN] = None
 
     # Ensure the 'symbol' column exists
     if "symbol" not in df.columns:
         raise ValueError("The DataFrame must contain a 'symbol' column.")
 
     # Create a ThreadPoolExecutor with a maximum of 10 threads
-    with ThreadPoolExecutor(max_workers=multiprocessing.cpu_count() - 1) as executor:
-        futures = {}
-        # Submit tasks to the executor for each symbol
-        for symbol in tqdm(
-            df["symbol"].tolist(), desc="Processing symbols", total=len(df)
-        ):
-            futures[symbol] = executor.submit(
-                FundamentalAnalysis(EquityTicker(symbol=symbol)).piotroski_f1_score
-            )
+    with concurrent.futures.ProcessPoolExecutor(max_workers=max_workers) as executor:
+        futures: dict[str, Future[float]] = {
+            symbol: executor.submit(get_f1_score, symbol=symbol)
+            for symbol in df["symbol"].tolist()
+            if df.loc[df["symbol"] == symbol, "market_capitalization"].values[0]
+            > mcap_threshold
+        }
 
         # Process the results as they complete
         for symbol, future in tqdm(
@@ -109,14 +119,10 @@ def f1_calculator():
             except Exception as e:
                 print(f"Error processing {symbol}: {e}")
 
-    # Backup the existing file if it exists
-    if Path(PROCESS_DATA_FILE_PATH).exists():
-        # Create a backup with a timestamp
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        backup_path = PROCESS_DATA_FILE_PATH.with_suffix(f".backup {timestamp}.xlsx")
-        Path(PROCESS_DATA_FILE_PATH).rename(backup_path)
-        print(f"Existing file backed up as {backup_path}")
+    # Update the F1 Score Date column with the current timestamp
+    df[PIOTROSKI_F1_SCORE_DATE_COLUMN] = pd.Timestamp.now()
 
+    # Save the DataFrame to the Excel file
     df.to_excel(PROCESS_DATA_FILE_PATH, index=False)
 
 
@@ -127,6 +133,11 @@ def breakout_scanner(  # pylint: disable=too-many-locals
     Step4: Scan stocks for Pullback in Uptrend + Breakout Confirmation.
     """
     df = pd.read_excel(PROCESS_DATA_FILE_PATH)
+    # drop breakout_type column if it exists
+    breakout_type_column = BREAKOUT_TYPE_COLUMN.format(breakout_type=breakout_type)
+    df[breakout_type_column] = False
+    breakout_type_date_column = BREAKOUT_DATE_COLUMN.format(breakout_type=breakout_type)
+
     df = df[df[PIOTROSKI_F1_SCORE_COLUMN] > F1_THRESHOLD]
 
     breakout_stocks = []
@@ -180,7 +191,8 @@ def breakout_scanner(  # pylint: disable=too-many-locals
             print(f"Error with {symbol}: {e}")
 
     pbar.close()
-    df[f"{breakout_type} Breakout"] = df["symbol"].isin(breakout_stocks)
+    df[breakout_type_column] = df["symbol"].isin(breakout_stocks)
+    df[breakout_type_date_column] = pd.Timestamp.now()
     df.to_excel(PROCESS_DATA_FILE_PATH, index=False)
 
 
@@ -227,12 +239,12 @@ def swings_scanner(window=5, lookback=5):
     except Exception as e:
         print(f"Error reading Excel file: {e}")
 
-    with ThreadPoolExecutor(max_workers=10) as executor:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
         try:
             list(
                 tqdm(
                     executor.map(process_symbol, symbols),
-                    desc="Processing symbols",
+                    desc="Scanning for Swings",
                     total=len(symbols),
                 )
             )
@@ -243,5 +255,188 @@ def swings_scanner(window=5, lookback=5):
     df.to_excel(PROCESS_DATA_FILE_PATH, index=False, sheet_name="Swings")
 
 
+class Step0(luigi.Task):
+    # take cli input for csv file path
+    csv_file_path = luigi.Parameter(
+        default=r"C:\Users\ekaks\OneDrive\Documents\equity project\MW-NIFTY-TOTAL-MARKET-04-Jun-2025.csv"
+    )
+
+    def run(self):
+        if not self.csv_file_path:
+            raise ValueError("CSV file path must be provided.")
+        try:
+            gather_equity_info(self.csv_file_path)
+        except Exception as e:
+            print(f"Error in Step0: {e}")
+
+    def complete(self):
+        csv_df = pd.read_csv(self.csv_file_path)
+        columns = [col.replace("\n", "").strip() for col in csv_df.columns.tolist()]
+        csv_df.columns = columns
+
+        if "SYMBOL" not in csv_df.columns:
+            print("Available columns in the CSV file:", csv_df.columns.tolist())
+            raise ValueError(
+                f"The CSV file {self.csv_file_path} does not contain a 'SYMBOL' column."
+            )
+
+        all_symbols = csv_df["SYMBOL"].tolist()
+        if not all_symbols:
+            print(f"No symbols found in the CSV file {self.csv_file_path}.")
+            return False
+
+        if not Path(PROCESS_DATA_FILE_PATH).exists():
+            df = pd.DataFrame(columns=["symbol"])
+            df.to_excel(PROCESS_DATA_FILE_PATH, index=False)
+
+        df = pd.read_excel(PROCESS_DATA_FILE_PATH)
+        if "symbol" not in df.columns:
+            df["symbol"] = pd.Series(dtype="str")
+
+        processed_symbols = df["symbol"].tolist()
+        if not processed_symbols:
+            print("No symbols found in the processed dataFrame")
+            return False
+
+        # Check if all symbols in the CSV file are processed
+        all_processed = all(symbol in processed_symbols for symbol in all_symbols)
+        return all_processed
+
+    def output(self):
+        return luigi.LocalTarget(PROCESS_DATA_FILE_PATH)
+
+
+class Step1(luigi.Task):
+    """
+    Step 1: Calculate Piotroski F-Score.
+    """
+
+    def requires(self):
+        return Step0()
+
+    def run(self):
+        try:
+            # Backup the existing file if it exists
+            if Path(PROCESS_DATA_FILE_PATH).exists():
+                # Create a backup with a timestamp
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                backup_path = PROCESS_DATA_FILE_PATH.with_suffix(
+                    f".backup {timestamp}.xlsx"
+                )
+                shutil.copy2(PROCESS_DATA_FILE_PATH, backup_path)
+                print(f"Existing file backed up as {backup_path}")
+
+            f1_calculator(mcap_threshold=50e9)
+        except Exception as e:
+            print(f"Error in Step1: {e}")
+
+    def output(self):
+        return luigi.LocalTarget(PROCESS_DATA_FILE_PATH)
+
+    def complete(self):
+        if not Path(PROCESS_DATA_FILE_PATH).exists():
+            print(f"File {PROCESS_DATA_FILE_PATH} does not exist.")
+            return False
+
+        df = pd.read_excel(PROCESS_DATA_FILE_PATH)
+        if PIOTROSKI_F1_SCORE_COLUMN not in df.columns:
+            print(f"Column {PIOTROSKI_F1_SCORE_COLUMN} not found in DataFrame.")
+            return False
+
+        if PIOTROSKI_F1_SCORE_DATE_COLUMN not in df.columns:
+            print(f"Column {PIOTROSKI_F1_SCORE_DATE_COLUMN} not found in DataFrame.")
+            return False
+
+        max_f1_score = df[PIOTROSKI_F1_SCORE_COLUMN].max()
+        print(f"Max F1 Score: {max_f1_score}")
+        if max_f1_score == 0.0:
+            print("No valid F1 Scores found.")
+            return False
+
+        # F1 Score date column max value should not be before 1st month of every quarter
+        f1_score_date: pd.Timestamp = df[PIOTROSKI_F1_SCORE_DATE_COLUMN].max()
+        if not isinstance(f1_score_date, pd.Timestamp):
+            print("F1 Score date is None.")
+            return False
+        print(f"Last F1 Score date: {f1_score_date}")
+
+        current_quarter = (datetime.now().month - 1) // 3 + 1
+        print(f"Current quarter: {current_quarter}")
+        if f1_score_date.month < (current_quarter - 1) * 3 + 1:
+            print(f"F1 Score date {f1_score_date} is not in the current quarter.")
+            return False
+
+        return True
+
+
+class Step2(luigi.Task):
+    """
+    Step 2: Scan for Breakouts.
+    """
+
+    lower_rolling_window = luigi.IntParameter(default=20)
+    upper_rolling_window = luigi.IntParameter(default=50)
+    breakout_type = luigi.Parameter(default="Classic Breakout")
+
+    def requires(self):
+        return Step1()
+
+    def run(self):
+        try:
+            breakout_scanner(
+                self.lower_rolling_window,
+                self.upper_rolling_window,
+                self.breakout_type,
+            )
+        except Exception as e:
+            print(f"Error in Step2: {e}")
+
+    def complete(self):
+        df = pd.read_excel(PROCESS_DATA_FILE_PATH)
+
+        breakout_type_column = BREAKOUT_TYPE_COLUMN.format(
+            breakout_type=self.breakout_type
+        )
+        if breakout_type_column not in df.columns:
+            print(f"Column {breakout_type_column} not found in DataFrame.")
+            return False
+
+        breakout_date_column = BREAKOUT_DATE_COLUMN.format(
+            breakout_type=self.breakout_type
+        )
+        # check if the date column is older than 1 day
+        if breakout_date_column not in df.columns:
+            print(f"Column {breakout_date_column} not found in DataFrame.")
+            return False
+
+        print(f"Checking if {breakout_date_column} is recent...")
+        return df[breakout_date_column].max() > pd.Timestamp.now() - pd.Timedelta(
+            days=1
+        )
+
+    def output(self):
+        return luigi.LocalTarget(PROCESS_DATA_FILE_PATH)
+
+
+class Step3(luigi.Task):
+    """
+    Step 3: Scan for Swing Highs and Lows.
+    """
+
+    window = luigi.IntParameter(default=5)
+    lookback = luigi.IntParameter(default=5)
+
+    def requires(self):
+        return Step2()
+
+    def run(self):
+        try:
+            swings_scanner(self.window, self.lookback)
+        except Exception as e:
+            print(f"Error in Step3: {e}")
+
+
 if __name__ == "__main__":
-    pass
+    luigi.run(["Step2", "--local-scheduler", "--workers", "1"])
+
+    # breakout_scanner(20, 50, "Classic")
