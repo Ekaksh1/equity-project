@@ -108,6 +108,8 @@ disable=
     broad-exception-caught,
     import-error,
     consider-alternative-union-syntax,
+    too-many-try-statements,
+    logging-fstring-interpolation,
 
 
 [REPORTS]

@@ -2,6 +2,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Union
 
+TEMP_DIR: Path = Path(Path().parent.absolute(), "temp").absolute()
+# Ensure the TEMP_DIR exists
+TEMP_DIR.mkdir(parents=True, exist_ok=True)
+
 PROCESS_DATA_FILE_PATH: Path = Path(
     Path().parent.absolute(), "data", "processed_data.xlsx"
 ).absolute()
@@ -10,7 +14,7 @@ F1_THRESHOLD: float = 30
 PIOTROSKI_F1_SCORE_COLUMN: str = "Piotroski F1 Score"
 PIOTROSKI_F1_SCORE_DATE_COLUMN: str = "Piotroski F1 Score Date"
 BREAKOUT_TYPE_COLUMN: str = "{breakout_type}"
-BREAKOUT_DATE_COLUMN: str = "{breakout_type} Breakout Date"
+BREAKOUT_DATE_COLUMN: str = "{breakout_type} Date"
 
 
 def _get_latest_financial_year(date: Union[datetime, None] = None) -> int:
