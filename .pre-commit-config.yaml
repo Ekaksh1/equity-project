@@ -9,28 +9,30 @@ repos:
     -   id: check-yaml
     # -   id: check-added-large-files
 
--   repo: https://github.com/psf/black
-    rev: 25.1.0
-    hooks:
-    -   id: black
+# Temporarily disable Black due to setuptools-scm compatibility issues
+# -   repo: https://github.com/psf/black
+#     rev: 23.12.1
+#     hooks:
+#     -   id: black
 
-# add ruff
+# add ruff (includes formatting)
 -   repo: https://github.com/charliermarsh/ruff-pre-commit
     rev: v0.11.13
     hooks:
     -   id: ruff
         args: [--fix]
+    -   id: ruff-format
 
-# add isort
--   repo: https://github.com/pycqa/isort
-    rev: 6.0.1
-    hooks:
-    -   id: isort
-        args: [--profile, black]
+# Temporarily disable isort due to setuptools-scm compatibility issues
+# -   repo: https://github.com/pycqa/isort
+#     rev: 6.0.1
+#     hooks:
+#     -   id: isort
+#         args: [--profile, black]
 
-# add pylint
--   repo: https://github.com/PyCQA/pylint
-    rev: v3.3.7
-    hooks:
-    -   id: pylint
-        args: [--rcfile=.pylintrc]
+# Temporarily disable pylint due to setuptools-scm compatibility issues
+# -   repo: https://github.com/PyCQA/pylint
+#     rev: v3.3.7
+#     hooks:
+#     -   id: pylint
+#         args: [--rcfile=.pylintrc]
