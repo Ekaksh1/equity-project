@@ -8,11 +8,11 @@ openpyxl>=3.1.0  # For Excel file support
 
 # Financial data
 yfinance>=0.2.0
+curl_cffi>=0.7.0  # Required by yfinance for HTTP performance
 # Note: yfinance has some optional dependencies that might fail on some systems:
-# - curl_cffi>=0.7 (for improved HTTP performance)
 # - peewee>=3.16.2 (for caching, may require C compiler)
 # If installation fails, you can install yfinance with: pip install yfinance --no-deps
-# and then install dependencies manually: pip install multitasking frozendict
+# and then install dependencies manually: pip install multitasking frozendict curl_cffi
 
 # System monitoring and utilities
 psutil>=5.9.0

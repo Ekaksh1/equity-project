@@ -32,6 +32,32 @@ from src.core.logging_config import get_logger
 logger = get_logger(__name__)
 
 
+def validate_project_structure() -> tuple[bool, list[str]]:
+    """Validate that required project files and modules exist."""
+    missing_items = []
+
+    # Check for required directories
+    required_dirs = ["src", "src/core", "src/analysis", "src/yfinance_data", "src/UI"]
+
+    for dir_path in required_dirs:
+        if not Path(dir_path).exists():
+            missing_items.append(f"Directory: {dir_path}")
+
+    # Check for required files
+    required_files = [
+        "src/core/global_constants.py",
+        "src/core/logging_config.py",
+        "src/analysis/main.py",
+        "app.py",
+    ]
+
+    for file_path in required_files:
+        if not Path(file_path).exists():
+            missing_items.append(f"File: {file_path}")
+
+    return len(missing_items) == 0, missing_items
+
+
 def setup_argument_parser() -> argparse.ArgumentParser:
     """Setup comprehensive command-line argument parsing."""
     parser = argparse.ArgumentParser(
@@ -90,6 +116,10 @@ Examples:
 
     parser.add_argument("--version", action="version", version="Equity Analysis v1.0.0")
 
+    parser.add_argument(
+        "--install-deps", action="store_true", help="Install missing dependencies and exit"
+    )
+
     return parser
 
 
@@ -99,26 +129,33 @@ def check_dependencies() -> tuple[bool, list[str]]:
 
     # Check core dependencies
     try:
-        import pathlib
-
-        import pandas
+        import pandas  # noqa: F401
     except ImportError as e:
-        missing_deps.append(f"Core: {e}")
+        missing_deps.append(f"pandas: {e}")
 
     # Check GUI dependencies
     try:
-        import nicegui
+        import nicegui  # noqa: F401
     except ImportError:
         missing_deps.append("nicegui (required for GUI mode)")
 
-    # Check CLI dependencies
-    try:
-        import luigi
-        import psutil
-        import tqdm
-        import yfinance
-    except ImportError as e:
-        missing_deps.append(f"CLI pipeline: {e}")
+    # Check CLI dependencies individually
+    cli_deps = [
+        ("luigi", "Task orchestration framework"),
+        ("psutil", "System monitoring utilities"),
+        ("tqdm", "Progress bar library"),
+        ("yfinance", "Financial data provider"),
+    ]
+
+    for dep_name, description in cli_deps:
+        try:
+            __import__(dep_name)
+        except ImportError as e:
+            # For yfinance, provide more helpful error message
+            if dep_name == "yfinance":
+                missing_deps.append(f"yfinance: {e} (try: pip install yfinance curl_cffi)")
+            else:
+                missing_deps.append(f"{dep_name}: {description} - {e}")
 
     return len(missing_deps) == 0, missing_deps
 
@@ -158,13 +195,29 @@ def run_gui_mode(args: argparse.Namespace) -> None:
 def run_cli_mode(args: argparse.Namespace) -> None:
     """Run the CLI pipeline."""
     try:
+        # Check CLI-specific dependencies first
+        print("⚙️ Starting CLI Pipeline Mode...")
+        print("🔍 Checking CLI dependencies...")
+
         # Import CLI components
-        import luigi
+        try:
+            import luigi  # noqa: F401
+        except ImportError as e:
+            print(f"❌ Luigi not available: {e}")
+            print("📦 Install with: pip install luigi")
+            sys.exit(1)
+
+        try:
+            import yfinance  # noqa: F401
+        except ImportError as e:
+            print(f"❌ YFinance not available: {e}")
+            print("📦 Install with: pip install yfinance curl_cffi")
+            sys.exit(1)
 
         from src.analysis.main import Step0, Step1, Step2, Step3
         from src.core.global_constants import get_current_csv_file
 
-        print("⚙️ Starting CLI Pipeline Mode...")
+        print("✅ All CLI dependencies available")
 
         # Determine which step to run
         if args.step is not None:
@@ -244,6 +297,35 @@ def main() -> None:
         print(f"🐍 Python version: {sys.version.split()[0]}")
         print(f"🎯 Mode: {args.mode.upper()}")
 
+        # Validate project structure
+        print("\n🔍 Validating project structure...")
+        structure_ok, missing_items = validate_project_structure()
+        if not structure_ok:
+            print("❌ PROJECT STRUCTURE ERROR:")
+            for item in missing_items:
+                print(f"   - Missing: {item}")
+            print("\n🔧 This appears to be an incomplete installation.")
+            print("📝 Please ensure all project files are present.")
+            sys.exit(1)
+        print("✅ Project structure validated")
+
+        # Handle dependency installation if requested
+        if args.install_deps:
+            print("\n📦 Installing missing dependencies...")
+            import subprocess
+
+            try:
+                subprocess.check_call(
+                    [sys.executable, "-m", "pip", "install", "-r", "requirements.txt"]
+                )
+                print("✅ Dependencies installed successfully!")
+                print("🔄 Run the command again to start the application.")
+                sys.exit(0)
+            except subprocess.CalledProcessError as e:
+                print(f"❌ Failed to install dependencies: {e}")
+                print("🔧 Try manual installation: pip install -r requirements.txt")
+                sys.exit(1)
+
         # Check dependencies
         deps_ok, missing_deps = check_dependencies()
         if not deps_ok:
@@ -252,6 +334,9 @@ def main() -> None:
                 print(f"   - Missing: {dep}")
             print("\n📦 Install missing dependencies with:")
             print("   pip install -r requirements.txt")
+            print("\n🔧 Or install individual packages:")
+            print("   pip install pandas nicegui luigi yfinance curl_cffi psutil tqdm")
+            print("\n📝 Note: Some dependencies are mode-specific (GUI vs CLI)")
 
             # Continue anyway - specific mode will handle its own deps
 
