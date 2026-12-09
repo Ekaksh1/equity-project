@@ -1,0 +1,238 @@
+from pathlib import Path
+from typing import Optional, Union
+
+import pandas as pd
+from tqdm import tqdm
+
+from src.config import (
+    BREAKOUT_DATE_COLUMN_TEMPLATE,
+    BREAKOUT_TYPE_COLUMN_TEMPLATE,
+    F1_THRESHOLD,
+    PIOTROSKI_F1_SCORE_COLUMN,
+    PIOTROSKI_F1_SCORE_DATE_COLUMN,
+    PROCESS_DATA_FILE_PATH,
+    get_current_csv_file,
+    get_logger,
+    set_uploaded_file_path,
+)
+from src.models import EquityTicker, FundamentalAnalysis
+from src.utils import (
+    safe_append_to_excel,
+    safe_file_operation,
+    safe_read_csv,
+    safe_read_excel,
+    safe_write_csv,
+    safe_write_excel,
+    validate_csv_structure,
+    validate_stock_symbol,
+)
+
+logger = get_logger(__name__)
+
+
+def gather_equity_info(csv_file_path: Optional[Union[str, Path]] = None) -> int:
+    csv_path = Path(csv_file_path) if csv_file_path else get_current_csv_file()
+    if not csv_path or not csv_path.exists():
+        raise FileNotFoundError("No CSV file provided or found")
+    validation = validate_csv_structure(csv_path, required_columns=["SYMBOL"], min_rows=1)
+    if not validation["is_valid"]:
+        raise ValueError(f"CSV validation failed: {', '.join(validation['errors'])}")
+
+    df = safe_read_csv(csv_path)
+    df["SYMBOL"] = df["SYMBOL"].astype(str).str.strip().str.upper()
+    df = df[df["SYMBOL"].str.len() > 0]
+
+    existing = set()
+    if PROCESS_DATA_FILE_PATH.exists():
+        try:
+            existing_df = safe_read_excel(PROCESS_DATA_FILE_PATH)
+            if "symbol" in existing_df.columns:
+                existing = set(existing_df["symbol"].dropna().astype(str).tolist())
+        except Exception:
+            pass
+
+    new_symbols = [s for s in df["SYMBOL"].tolist() if s not in existing]
+    results = []
+    for symbol in tqdm(new_symbols, desc="Gathering equity info"):
+        if not validate_stock_symbol(symbol):
+            continue
+        try:
+            ticker = EquityTicker(symbol=symbol)
+            data = ticker.to_dict()
+            data["symbol"] = symbol
+            results.append(data)
+        except Exception as e:
+            logger.error(f"Error fetching data for {symbol}: {e}")
+
+    if results:
+        new_df = pd.DataFrame(results)
+        if PROCESS_DATA_FILE_PATH.exists():
+            existing_df = safe_read_excel(PROCESS_DATA_FILE_PATH)
+            combined = pd.concat([existing_df, new_df], ignore_index=True)
+        else:
+            combined = new_df
+        safe_write_excel(combined, PROCESS_DATA_FILE_PATH)
+    return len(results)
+
+
+def calculate_f1_scores(mcap_threshold: float = 50e9) -> int:
+    if not PROCESS_DATA_FILE_PATH.exists():
+        raise FileNotFoundError("No processed data file. Run gather_equity_info first.")
+    df = safe_read_excel(PROCESS_DATA_FILE_PATH)
+    df["market_capitalization"] = pd.to_numeric(df.get("market_capitalization", pd.Series(dtype=float)), errors="coerce")
+    eligible = df[df["market_capitalization"] > mcap_threshold]
+    if eligible.empty:
+        logger.warning("No symbols with market cap above threshold")
+        return 0
+
+    results = []
+    for symbol in tqdm(eligible["symbol"].dropna().astype(str).tolist(), desc="Calculating F1 scores"):
+        if not validate_stock_symbol(symbol):
+            continue
+        try:
+            ticker = EquityTicker(symbol=symbol)
+            if not ticker.is_valid():
+                continue
+            analysis = FundamentalAnalysis(symbol=symbol)
+            score = analysis.f_score
+            if isinstance(score, (int, float)) and not pd.isna(score) and 0 <= score <= 100:
+                results.append((symbol, float(score)))
+        except Exception as e:
+            logger.error(f"Error calculating F1 for {symbol}: {e}")
+
+    for symbol, score in results:
+        mask = df["symbol"] == symbol
+        if mask.any():
+            df.loc[mask, PIOTROSKI_F1_SCORE_COLUMN] = score
+            df.loc[mask, PIOTROSKI_F1_SCORE_DATE_COLUMN] = pd.Timestamp.now()
+    safe_write_excel(df, PROCESS_DATA_FILE_PATH)
+    return len(results)
+
+
+def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type: str = "Classic Breakout") -> int:
+    if not PROCESS_DATA_FILE_PATH.exists():
+        raise FileNotFoundError("No processed data file. Run gather_equity_info first.")
+    df = safe_read_excel(PROCESS_DATA_FILE_PATH)
+    if PIOTROSKI_F1_SCORE_COLUMN not in df.columns:
+        raise ValueError("F1 scores not calculated. Run calculate_f1_scores first.")
+    df[PIOTROSKI_F1_SCORE_COLUMN] = pd.to_numeric(df[PIOTROSKI_F1_SCORE_COLUMN], errors="coerce")
+    eligible = df[df[PIOTROSKI_F1_SCORE_COLUMN] > F1_THRESHOLD]
+    if eligible.empty:
+        logger.warning("No symbols with F1 score above threshold")
+        return 0
+
+    breakout_col = BREAKOUT_TYPE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
+    breakout_date_col = BREAKOUT_DATE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
+    df[breakout_col] = False
+    df[breakout_date_col] = None
+    breakouts = []
+
+    for symbol in tqdm(eligible["symbol"].dropna().astype(str).tolist(), desc=f"Scanning for {breakout_type}"):
+        if not validate_stock_symbol(symbol):
+            continue
+        try:
+            ticker = EquityTicker(symbol=symbol)
+            hist = ticker.get_historical_data(years_ago=1)
+            if hist is None or hist.empty or len(hist) < max(upper_window, 20) + 10:
+                continue
+            hist["EMA20"] = hist["Close"].ewm(span=20).mean()
+            hist[f"SMA{lower_window}"] = hist["Close"].rolling(window=lower_window).mean()
+            hist[f"SMA{upper_window}"] = hist["Close"].rolling(window=upper_window).mean()
+            hist["VolumeSMA20"] = hist["Volume"].rolling(window=20).mean()
+            hist = hist.dropna()
+            if len(hist) < 10:
+                continue
+            if hist[f"SMA{lower_window}"].iloc[-1] <= hist[f"SMA{upper_window}"].iloc[-1]:
+                continue
+            if (hist["Close"].iloc[-5:-1] < hist["EMA20"].iloc[-5:-1]).sum() < 2:
+                continue
+            last_close = hist["Close"].iloc[-1]
+            recent_high = hist["Close"].iloc[-10:-1].max()
+            last_volume = hist["Volume"].iloc[-1]
+            avg_volume = hist["VolumeSMA20"].iloc[-1]
+            if pd.isna(last_close) or pd.isna(recent_high) or pd.isna(last_volume) or pd.isna(avg_volume):
+                continue
+            if last_close > recent_high and last_volume > avg_volume:
+                breakouts.append(symbol)
+        except Exception as e:
+            logger.error(f"Error analyzing {symbol}: {e}")
+
+    df[breakout_col] = df["symbol"].isin(breakouts)
+    df[breakout_date_col] = pd.Timestamp.now()
+    safe_write_excel(df, PROCESS_DATA_FILE_PATH)
+    return len(breakouts)
+
+
+def scan_swings(window: int = 5) -> int:
+    if not PROCESS_DATA_FILE_PATH.exists():
+        raise FileNotFoundError("No processed data file. Run gather_equity_info first.")
+    df = safe_read_excel(PROCESS_DATA_FILE_PATH)
+    symbols = df["symbol"].dropna().astype(str).tolist()
+    if not symbols:
+        return 0
+
+    results = []
+    for symbol in tqdm(symbols, desc="Scanning for swings"):
+        if not validate_stock_symbol(symbol):
+            continue
+        try:
+            ticker = EquityTicker(symbol=symbol)
+            hist = ticker.get_historical_data(years_ago=1)
+            if hist is None or hist.empty or len(hist) < window * 2 + 1:
+                continue
+            last_price = hist["Close"].iloc[-1]
+            for i in range(window, len(hist) - window):
+                high = hist["High"].iloc[i]
+                low = hist["Low"].iloc[i]
+                date = hist["Date"].iloc[i] if "Date" in hist.columns else hist.index[i]
+                left_max = hist["High"].iloc[i - window : i].max()
+                right_max = hist["High"].iloc[i + 1 : i + window + 1].max()
+                if high > left_max and high > right_max and high > last_price:
+                    results.append((symbol, str(date), "swing_high", high))
+                left_min = hist["Low"].iloc[i - window : i].min()
+                right_min = hist["Low"].iloc[i + 1 : i + window + 1].min()
+                if low < left_min and low < right_min and low < last_price:
+                    results.append((symbol, str(date), "swing_low", low))
+        except Exception as e:
+            logger.error(f"Error processing {symbol}: {e}")
+
+    if results:
+        results.sort(key=lambda x: (x[0], pd.to_datetime(x[1])))
+        swing_df = pd.DataFrame(results, columns=["symbol", "Date", "Swing Type", "Swing Price"])
+        sheet_name = f"Swings_{window}"
+        try:
+            safe_append_to_excel(swing_df, PROCESS_DATA_FILE_PATH, sheet_name=sheet_name)
+        except Exception:
+            backup = Path(PROCESS_DATA_FILE_PATH).parent / f"swings_backup_{window}.csv"
+            safe_write_csv(swing_df, backup)
+    return len(results)
+
+
+def run_full_pipeline(csv_file_path: Optional[Union[str, Path]] = None) -> dict[str, int]:
+    with safe_file_operation("full pipeline"):
+        csv_path = Path(csv_file_path) if csv_file_path else get_current_csv_file()
+        if not csv_path or not csv_path.exists():
+            raise FileNotFoundError("No CSV file provided or found")
+        set_uploaded_file_path(csv_path)
+        step0 = gather_equity_info(str(csv_path))
+        step1 = calculate_f1_scores()
+        step2 = scan_breakouts()
+        step3 = scan_swings()
+        return {
+            "step0_gathered": step0,
+            "step1_f1_scores": step1,
+            "step2_breakouts": step2,
+            "step3_swings": step3,
+        }
+
+
+def run_step(step_num: int, csv_file_path: Optional[Union[str, Path]] = None) -> int:
+    if step_num == 0:
+        return gather_equity_info(csv_file_path)
+    if step_num == 1:
+        return calculate_f1_scores()
+    if step_num == 2:
+        return scan_breakouts()
+    if step_num == 3:
+        return scan_swings()
+    raise ValueError(f"Invalid step number: {step_num}. Must be 0-3.")

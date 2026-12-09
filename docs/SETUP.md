@@ -1,75 +1,60 @@
-# Equity Analysis Dashboard - Setup Guide
+# Setup Guide
 
-## 🚀 Quick Start
+## Prerequisites
 
-### 1. Install Dependencies
+- Python 3.9 or higher
+- Internet connection for market data
 
-#### Option A: Install all dependencies (recommended)
+## Installation
+
+### 1. Create and Activate Virtual Environment
+
 ```bash
+# Windows PowerShell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+
+# macOS/Linux
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+### 2. Install Dependencies
+
+```bash
+# Using uv (recommended)
+uv sync
+
+# Or using pip
 pip install -r requirements.txt
 ```
 
-#### Option B: If you encounter build errors with yfinance dependencies
+## Running the Application
+
+### GUI Mode (Default)
+
 ```bash
-# Install core dependencies first
-pip install nicegui luigi pandas psutil tqdm openpyxl pydantic requests numpy
-
-# Install yfinance without problematic dependencies
-pip install yfinance --no-deps
-
-# Install essential yfinance dependencies manually
-pip install multitasking frozendict
+python run.py
 ```
 
-### 2. Run the Application
+Opens at `http://localhost:8081`.
+
+### CLI Mode
+
 ```bash
-python app.py
+python run.py --mode cli --csv-file sample_stocks.csv
+python run.py --mode cli --step 0 --csv-file sample_stocks.csv
+python run.py --mode cli --step 1
+python run.py --mode cli --step 2
+python run.py --mode cli --step 3
 ```
 
-The application will start at: http://127.0.0.1:8080
+### Tests
 
-## 🔧 What Was Fixed
+```bash
+python run.py --mode test
+```
 
-The `app.py` file had several issues that have been resolved:
+## Configuration
 
-1. **Missing Dependencies**: Added `requirements.txt` with all necessary packages
-2. **Import Error Handling**: Improved error messages when dependencies are missing
-3. **File Watching Issues**: Disabled auto-reload to prevent continuous restart loops
-4. **Better Error Messages**: Added clear installation instructions
-
-## 📦 Key Components
-
-- **Frontend**: NiceGUI web interface
-- **Backend**: Luigi data pipeline for financial analysis
-- **Data Source**: Yahoo Finance (via yfinance)
-- **Analysis**: Piotroski F-Score and other financial metrics
-
-## ⚠️ Known Issues
-
-1. Some yfinance dependencies (`curl_cffi`, `peewee`) may require a C compiler on Windows
-2. If you see warnings about backend dependencies, the UI will still work but pipeline features will be limited
-
-## 🔄 Features Available
-
-✅ Web interface launches successfully
-✅ File upload functionality
-✅ Navigation between pages
-✅ Results visualization (when data is available)
-✅ Pipeline management interface
-
-## 🆘 Troubleshooting
-
-If you still encounter issues:
-
-1. Make sure you're using Python 3.8 or later
-2. Try upgrading pip: `python -m pip install --upgrade pip`
-3. For Windows users: Install Microsoft C++ Build Tools if needed
-4. Run: `pip install --upgrade setuptools wheel`
-
-## 🎯 Next Steps
-
-1. Upload a CSV file with stock symbols via the web interface
-2. Run the analysis pipeline to generate insights
-3. View results on the dashboard
-
-The application is now fully functional with proper error handling and dependency management!
+Settings are defined in `src/config.py` (`F1_THRESHOLD`, `PROCESS_DATA_FILE_PATH`, `MCAP_THRESHOLD_*`, and `get_latest_financial_year()`).

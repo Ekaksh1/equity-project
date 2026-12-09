@@ -1,117 +1,76 @@
 # Equity Analysis System
 
-A comprehensive equity screening and analysis system that combines fundamental analysis (Piotroski F-Score) with technical pattern recognition to identify high-quality investment opportunities in the Indian stock market.
+An equity screening and analysis application combining fundamental analysis (weighted Piotroski F-Score) with technical breakout and swing pattern detection using Yahoo Finance data.
 
-## 🚀 Quick Start
+## Quick Start
 
-**Launch the application:**
+### Prerequisites
+- Python 3.9+
+- Internet connection for market data
+
+### Installation
+
 ```bash
-python run.py          # GUI mode (default)
-python run.py --mode cli  # CLI mode
+# Activate virtual environment
+.venv\Scripts\Activate.ps1  # Windows PowerShell
+source .venv/bin/activate   # macOS/Linux
+
+# Install dependencies (uv recommended)
+uv sync
+
+# Or with pip
+pip install -r requirements.txt
 ```
 
-For detailed setup and usage instructions, see the [documentation](docs/).
+### Running the Application
 
-## 📁 Project Structure
+```bash
+# Launch GUI Dashboard (default, http://localhost:8081)
+python run.py
+
+# Run complete analysis pipeline via CLI
+python run.py --mode cli --csv-file sample_stocks.csv
+
+# Run specific pipeline steps
+python run.py --mode cli --step 0 --csv-file sample_stocks.csv  # Gather equity info
+python run.py --mode cli --step 1  # Calculate F1 scores
+python run.py --mode cli --step 2  # Scan breakout patterns
+python run.py --mode cli --step 3  # Scan swing highs/lows
+
+# Run unit tests
+python run.py --mode test
+```
+
+## Project Structure
 
 ```
 equity-project/
-├── 📱 run.py                    # Main application entry point
-├── 🖥️  app.py                    # GUI application class
-├── 🎯 main_ui.py                 # Legacy UI entry point (deprecated)
-├── 🗂️  src/                      # Source code
-│   ├── 🔧 core/                  # Core configuration and utilities
-│   │   ├── global_constants.py  # Configuration constants
-│   │   └── logging_config.py    # Logging setup
-│   ├── 📊 analysis/              # Data processing and analysis
-│   │   ├── main.py              # Luigi pipeline orchestration
-│   │   ├── luigi_tasks.py       # Pipeline task definitions
-│   │   └── pipeline_runner.py   # Pipeline execution utilities
-│   ├── 💾 yfinance_data/         # Financial data models
-│   │   ├── equities.py         # Stock ticker data models
-│   │   └── fundamentals.py     # F-Score calculations
-│   └── 🎨 UI/                   # User interface components
-│       ├── homepage.py         # Main dashboard
-│       ├── navigation.py       # Navigation utilities
-│       ├── theme.py            # UI theming
-│       ├── tickers_ui.py       # Symbol upload interface
-│       └── welcome.py          # Welcome page
-├── 📂 data/                     # Analysis output and results
-├── 📄 logs/                     # Application logs
-├── 🔄 temp/                     # Temporary processing files
-├── 📚 docs/                     # Documentation
-│   ├── README.md               # Detailed project documentation
-│   ├── SETUP.md                # Setup instructions
-│   ├── QUICKSTART.md           # Quick start guide
-│   ├── UPDATE_SUMMARY.md       # Version history
-│   └── WARP.md                 # AI development guide
-├── 🧪 tests/                    # Unit tests and test utilities
-│   └── test_navigation.py      # Navigation tests
-├── 🔨 scripts/                  # Utility scripts
-│   └── run.bat                 # Windows batch runner
-├── ⚙️  pyproject.toml           # Python project configuration
-├── 📦 uv.lock                   # Dependency lock file
-├── 🔧 .gitignore                # Git ignore rules
-├── 🔍 .pylintrc                 # Pylint configuration
-├── 🎣 .pre-commit-config.yaml   # Pre-commit hooks
-└── 🐍 .python-version           # Python version specification
+├── run.py              # Unified CLI / GUI / test entry point
+├── app.py              # NiceGUI application configuration & routes
+├── src/
+│   ├── config.py       # Paths, thresholds, and logging setup
+│   ├── models.py       # EquityTicker and FundamentalAnalysis
+│   ├── pipeline.py     # 4-step analysis pipeline (gather, F1, breakouts, swings)
+│   ├── utils.py        # CSV/Excel I/O, validation, and rate limiting
+│   └── ui.py           # NiceGUI pages and components
+├── tests/              # Unit tests
+├── data/               # Processed Excel outputs
+├── logs/               # Application logs
+├── docs/               # Documentation
+├── scripts/run.bat     # Windows launcher script
+├── sample_stocks.csv   # Sample input CSV
+└── pyproject.toml      # Project configuration
 ```
 
-## 🌟 Features
+## Configuration
 
-- **🔍 Multi-Step Analysis Pipeline**: Automated data collection, F-Score calculation, technical analysis
-- **📊 Advanced Financial Metrics**: Custom weighted Piotroski F-Score implementation
-- **⚡ High Performance**: Concurrent processing with multiprocessing
-- **🛠️ Professional Development**: Modern Python with comprehensive tooling
-- **🖥️ Dual Interface**: Both GUI and CLI modes available
+Key configuration lives in [src/config.py](src/config.py):
+- `F1_THRESHOLD`: Minimum F-Score (default `30.0` on a `0–100` scale)
+- `MCAP_THRESHOLD_SMALL` / `MCAP_THRESHOLD_MID` / `MCAP_THRESHOLD_LARGE`: Market cap thresholds
+- `PROCESS_DATA_FILE_PATH`: Output workbook path (`data/processed_data.xlsx`)
 
-## 🚀 Core Components
+## Documentation
 
-### Entry Points
-- **`run.py`**: Unified application entry point (recommended)
-- **`app.py`**: GUI application class (can be run directly)
-- **`main_ui.py`**: Legacy entry point (deprecated)
-
-### Source Code (`src/`)
-- **`core/`**: Configuration, constants, logging setup
-- **`analysis/`**: Luigi pipelines, financial analysis algorithms
-- **`yfinance_data/`**: Pydantic models for financial data
-- **`UI/`**: NiceGUI frontend components
-
-### Support Directories
-- **`data/`**: Output files and processed results
-- **`logs/`**: Application and pipeline logs
-- **`temp/`**: Temporary processing files
-- **`docs/`**: Comprehensive documentation
-- **`tests/`**: Unit tests and test utilities
-- **`scripts/`**: Helper scripts and utilities
-
-## 🔧 Configuration
-
-Key configuration is located in `src/core/global_constants.py`:
-- F-Score thresholds
-- Market cap filters
-- File paths and directories
-- Analysis parameters
-
-## 📖 Documentation
-
-- **[Complete Documentation](docs/README.md)**: Comprehensive guide
-- **[Setup Instructions](docs/SETUP.md)**: Installation and configuration
-- **[Quick Start Guide](docs/QUICKSTART.md)**: Get running in minutes
-- **[Development Guide](docs/WARP.md)**: AI-assisted development
-
-## 🤝 Contributing
-
-1. Follow the existing project structure
-2. Use the pre-commit hooks for code quality
-3. Add tests for new functionality
-4. Update documentation as needed
-
-## 📄 License
-
-This project is for educational and research purposes. Please ensure compliance with data provider terms of service.
-
----
-
-**Need help?** Check the [documentation](docs/) or review the development guide in [WARP.md](docs/WARP.md).
+- [Documentation Overview](docs/README.md)
+- [Quick Start Guide](docs/QUICKSTART.md)
+- [Setup Guide](docs/SETUP.md)

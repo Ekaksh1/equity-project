@@ -1,0 +1,297 @@
+from datetime import datetime
+from functools import lru_cache
+from typing import Any, Optional
+
+import pandas as pd
+import yfinance as yf
+
+from src.config import get_logger
+from src.utils import api_rate_limiter, validate_stock_symbol
+
+logger = get_logger(__name__)
+
+
+def _to_number(val: Any, default: float = 0.0) -> float:
+    if val is None or pd.isna(val):
+        return default
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
+class EquityTicker:
+    def __init__(
+        self,
+        symbol: str,
+        name: Optional[str] = None,
+        sector: Optional[str] = None,
+        industry: Optional[str] = None,
+        market_capitalization: Optional[int] = None,
+        current_price: Optional[float] = None,
+        volume: Optional[int] = None,
+        pe_ratio: Optional[float] = None,
+        dividend_yield: Optional[float] = None,
+        beta: Optional[float] = None,
+        updated_at: Optional[datetime] = None,
+    ):
+        if not symbol:
+            raise ValueError("Symbol cannot be empty")
+        symbol = symbol.strip().upper()
+        if not validate_stock_symbol(symbol):
+            raise ValueError(f"Invalid or unsafe stock symbol: {symbol}")
+        self.symbol = symbol
+        self.name = name
+        self.sector = sector
+        self.industry = industry
+        self.market_capitalization = market_capitalization
+        self.current_price = current_price
+        self.volume = volume
+        self.pe_ratio = pe_ratio
+        self.dividend_yield = dividend_yield
+        self.beta = beta
+        self.updated_at = updated_at or datetime.now()
+        if self.name is None and self.sector is None and self.industry is None:
+            self._fetch_data()
+
+    def _fetch_data(self) -> None:
+        try:
+            api_rate_limiter.wait_if_needed()
+            ticker = yf.Ticker(self.symbol)
+            info = getattr(ticker, "get_info", None) or getattr(ticker, "info", None)
+            info = info() if callable(info) else info
+            if not info:
+                logger.warning(f"No data found for symbol: {self.symbol}")
+                return
+            self.name = info.get("longName") or info.get("shortName")
+            self.sector = info.get("sector")
+            self.industry = info.get("industry")
+            self.market_capitalization = info.get("marketCap")
+            self.current_price = info.get("currentPrice") or info.get("previousClose")
+            self.volume = info.get("volume")
+            self.pe_ratio = info.get("trailingPE")
+            self.dividend_yield = info.get("dividendYield")
+            self.beta = info.get("beta")
+            self.updated_at = datetime.now()
+        except (KeyError, ValueError) as e:
+            logger.warning(f"Incomplete data for {self.symbol}: {e}")
+        except Exception as e:
+            logger.error(f"Error fetching data for {self.symbol}: {e}")
+
+    def get_historical_data(self, years_ago: int = 1) -> pd.DataFrame:
+        try:
+            api_rate_limiter.wait_if_needed()
+            ticker = yf.Ticker(self.symbol)
+            hist = ticker.history(period=f"{years_ago}y")
+            return hist if hist is not None else pd.DataFrame()
+        except Exception as e:
+            logger.error(f"Error fetching historical data for {self.symbol}: {e}")
+            return pd.DataFrame()
+
+    def is_valid(self) -> bool:
+        return bool(self.symbol and validate_stock_symbol(self.symbol))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "symbol": self.symbol,
+            "name": self.name,
+            "sector": self.sector,
+            "industry": self.industry,
+            "market_capitalization": self.market_capitalization,
+            "current_price": self.current_price,
+            "volume": self.volume,
+            "pe_ratio": self.pe_ratio,
+            "dividend_yield": self.dividend_yield,
+            "beta": self.beta,
+            "updated_at": self.updated_at,
+        }
+
+
+class FundamentalAnalysis:
+    def __init__(self, symbol: str, financial_data: Optional[dict[str, Any]] = None):
+        if not symbol:
+            raise ValueError("Symbol cannot be empty")
+        self.symbol = symbol
+        self.financial_data = financial_data
+        self.score_breakdown: dict[str, float] = {}
+        self.f_score: Optional[float] = None
+        if self.financial_data is None:
+            self.financial_data = self._fetch_financial_data(symbol)
+        self._calculate_f_score()
+
+    @staticmethod
+    @lru_cache(maxsize=32)
+    def _fetch_financial_data(symbol: str) -> dict[str, Any]:
+        try:
+            api_rate_limiter.wait_if_needed()
+            ticker = yf.Ticker(symbol)
+            financials = ticker.financials
+            balance_sheet = ticker.balance_sheet
+            cash_flow = ticker.cashflow
+            if financials.empty or balance_sheet.empty or cash_flow.empty:
+                raise ValueError(f"Incomplete financial data for {symbol}")
+            return {
+                "financials": financials,
+                "balance_sheet": balance_sheet,
+                "cash_flow": cash_flow,
+                "info": ticker.info,
+            }
+        except Exception as e:
+            logger.error(f"Error fetching financial data for {symbol}: {e}")
+            raise
+
+    def _calculate_f_score(self) -> None:
+        try:
+            if not self.financial_data:
+                self.f_score = 0.0
+                return
+            profitability = self._calc_profitability()
+            leverage = self._calc_leverage()
+            efficiency = self._calc_efficiency()
+            weighted = profitability * 0.5 + leverage * 0.3 + efficiency * 0.2
+            self.f_score = min(100.0, max(0.0, weighted * 100 / 9))
+            self.score_breakdown = {
+                "profitability": profitability,
+                "leverage": leverage,
+                "efficiency": efficiency,
+                "weighted_total": self.f_score,
+            }
+        except Exception as e:
+            logger.error(f"Error calculating F-score for {self.symbol}: {e}")
+            self.f_score = 0.0
+
+    def _calc_profitability(self) -> float:
+        score = 0.0
+        try:
+            financials = self.financial_data.get("financials")
+            cash_flow = self.financial_data.get("cash_flow")
+            balance_sheet = self.financial_data.get("balance_sheet")
+            if financials is None or cash_flow is None or balance_sheet is None:
+                return score
+            if financials.empty or balance_sheet.empty:
+                return score
+
+            net_income = 0.0
+            recent_date = financials.columns[0]
+            if recent_date in balance_sheet.columns:
+                net_income = _to_number(financials[recent_date].get("Net Income"))
+                total_assets = _to_number(balance_sheet[recent_date].get("Total Assets"))
+                if total_assets > 0:
+                    roa = net_income / total_assets
+                    if roa > 0:
+                        score += 1
+                    if financials.columns.size >= 2 and balance_sheet.columns.size >= 2:
+                        prev_date = financials.columns[1]
+                        if prev_date in balance_sheet.columns:
+                            prev_net_income = _to_number(financials[prev_date].get("Net Income"))
+                            prev_total_assets = _to_number(balance_sheet[prev_date].get("Total Assets"))
+                            if prev_total_assets > 0 and roa > (prev_net_income / prev_total_assets):
+                                score += 1
+
+            if not cash_flow.empty and recent_date in cash_flow.columns:
+                operating_cf = _to_number(cash_flow[recent_date].get("Operating Cash Flow"))
+                if operating_cf > 0:
+                    score += 1
+                    if operating_cf > net_income:
+                        score += 1
+        except Exception as e:
+            logger.error(f"Error calculating profitability score for {self.symbol}: {e}")
+        return score
+
+    def _calc_leverage(self) -> float:
+        score = 0.0
+        try:
+            balance_sheet = self.financial_data.get("balance_sheet")
+            if balance_sheet is None or balance_sheet.empty or balance_sheet.columns.size < 2:
+                return score
+            recent_balance = balance_sheet[balance_sheet.columns[0]]
+            prev_balance = balance_sheet[balance_sheet.columns[1]]
+
+            recent_lt_debt = _to_number(recent_balance.get("Long Term Debt"))
+            prev_lt_debt = _to_number(prev_balance.get("Long Term Debt"))
+            recent_assets = _to_number(recent_balance.get("Total Assets"))
+            prev_assets = _to_number(prev_balance.get("Total Assets"))
+            if recent_assets > 0 and prev_assets > 0:
+                if (recent_lt_debt / recent_assets) < (prev_lt_debt / prev_assets):
+                    score += 1
+
+            recent_ca = _to_number(recent_balance.get("Current Assets"))
+            recent_cl = _to_number(recent_balance.get("Current Liabilities"))
+            prev_ca = _to_number(prev_balance.get("Current Assets"))
+            prev_cl = _to_number(prev_balance.get("Current Liabilities"))
+            recent_cr = (recent_ca / recent_cl) if recent_cl > 0 else 0.0
+            prev_cr = (prev_ca / prev_cl) if prev_cl > 0 else 0.0
+            if recent_cr > prev_cr:
+                score += 1
+
+            recent_shares = recent_balance.get("Ordinary Shares Number")
+            prev_shares = prev_balance.get("Ordinary Shares Number")
+            if recent_shares is not None and prev_shares is not None and not pd.isna(recent_shares) and not pd.isna(prev_shares):
+                if float(recent_shares) <= float(prev_shares):
+                    score += 1
+        except Exception as e:
+            logger.error(f"Error calculating leverage score for {self.symbol}: {e}")
+        return score
+
+    def _calc_efficiency(self) -> float:
+        score = 0.0
+        try:
+            financials = self.financial_data.get("financials")
+            balance_sheet = self.financial_data.get("balance_sheet")
+            if (
+                financials is None
+                or balance_sheet is None
+                or financials.empty
+                or balance_sheet.empty
+                or financials.columns.size < 2
+                or balance_sheet.columns.size < 2
+            ):
+                return score
+            recent_date = financials.columns[0]
+            prev_date = financials.columns[1]
+            if recent_date not in balance_sheet.columns or prev_date not in balance_sheet.columns:
+                return score
+
+            recent_revenue = _to_number(financials[recent_date].get("Total Revenue"))
+            recent_cogs = _to_number(financials[recent_date].get("Cost Of Revenue"))
+            prev_revenue = _to_number(financials[prev_date].get("Total Revenue"))
+            prev_cogs = _to_number(financials[prev_date].get("Cost Of Revenue"))
+            if recent_revenue > 0 and prev_revenue > 0:
+                if ((recent_revenue - recent_cogs) / recent_revenue) > ((prev_revenue - prev_cogs) / prev_revenue):
+                    score += 1
+
+            recent_assets = _to_number(balance_sheet[recent_date].get("Total Assets"))
+            prev_assets = _to_number(balance_sheet[prev_date].get("Total Assets"))
+            recent_turnover = (recent_revenue / recent_assets) if recent_assets > 0 else 0.0
+            prev_turnover = (prev_revenue / prev_assets) if prev_assets > 0 else 0.0
+            if recent_turnover > prev_turnover:
+                score += 1
+        except Exception as e:
+            logger.error(f"Error calculating efficiency score for {self.symbol}: {e}")
+        return score
+
+    def get_analysis_summary(self) -> dict[str, Any]:
+        return {
+            "symbol": self.symbol,
+            "f_score": self.f_score,
+            "score_breakdown": self.score_breakdown,
+            "analysis_date": datetime.now().isoformat(),
+            "interpretation": self._interpret_score(),
+        }
+
+    def _interpret_score(self) -> str:
+        if self.f_score is None:
+            return "Unable to calculate score"
+        if self.f_score >= 70:
+            return "Strong financial position"
+        if self.f_score >= 50:
+            return "Good financial position"
+        if self.f_score >= 30:
+            return "Average financial position"
+        return "Weak financial position"
+
+    def get_traditional_f_score(self) -> int:
+        try:
+            return int(self._calc_profitability() + self._calc_leverage() + self._calc_efficiency())
+        except Exception:
+            return 0

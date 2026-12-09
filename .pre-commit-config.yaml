@@ -1,5 +1,3 @@
-# See https://pre-commit.com for more information
-# See https://pre-commit.com/hooks.html for more hooks
 repos:
 -   repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
@@ -7,32 +5,10 @@ repos:
     -   id: trailing-whitespace
     -   id: end-of-file-fixer
     -   id: check-yaml
-    # -   id: check-added-large-files
 
-# Temporarily disable Black due to setuptools-scm compatibility issues
-# -   repo: https://github.com/psf/black
-#     rev: 23.12.1
-#     hooks:
-#     -   id: black
-
-# add ruff (includes formatting)
 -   repo: https://github.com/charliermarsh/ruff-pre-commit
     rev: v0.11.13
     hooks:
     -   id: ruff
         args: [--fix]
     -   id: ruff-format
-
-# Temporarily disable isort due to setuptools-scm compatibility issues
-# -   repo: https://github.com/pycqa/isort
-#     rev: 6.0.1
-#     hooks:
-#     -   id: isort
-#         args: [--profile, black]
-
-# Temporarily disable pylint due to setuptools-scm compatibility issues
-# -   repo: https://github.com/PyCQA/pylint
-#     rev: v3.3.7
-#     hooks:
-#     -   id: pylint
-#         args: [--rcfile=.pylintrc]

@@ -1,6 +1,6 @@
-# 🚀 Quick Start Guide
+# Quick Start Guide
 
-## 🎯 Single Entry Point
+## Single Entry Point
 
 Your entire equity analysis project now has **ONE** entry point:
 
@@ -10,18 +10,18 @@ python run.py
 
 ## Common Commands
 
-### 🖥️ Launch GUI Dashboard
+### Launch GUI Dashboard
 ```bash
 python run.py
-# Opens web interface at http://localhost:8080
+# Opens web interface at http://localhost:8081
 ```
 
-### ⚙️ Run Full Analysis Pipeline
+### Run Full Analysis Pipeline
 ```bash
 python run.py --mode cli
 ```
 
-### 🎯 Run Specific Analysis Steps
+### Run Specific Analysis Steps
 ```bash
 python run.py --mode cli --step 0  # Data gathering
 python run.py --mode cli --step 1  # F1 scores
@@ -29,144 +29,96 @@ python run.py --mode cli --step 2  # Breakout patterns
 python run.py --mode cli --step 3  # Swing analysis
 ```
 
-### 📋 Get Help
+### Get Help
 ```bash
 python run.py --help
 ```
 
-## Windows Users
+## Setup and Installation
 
-Double-click `run.bat` or use it from command prompt:
-```cmd
-run.bat                    # Launch GUI
-run.bat --mode cli         # Run CLI pipeline
+### 1. Activate Virtual Environment
+```bash
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+
+# macOS/Linux
+source .venv/bin/activate
 ```
 
-## 🔄 Migration
+### 2. Install Dependencies
+```bash
+# Using uv (recommended)
+uv sync
 
-- **Old**: `python main.py` → **New**: `python run.py --mode cli`
-- **Old**: `python app.py` → **New**: `python run.py --mode gui`
-- **Old**: `python main_ui.py` → **New**: `python run.py --mode gui`
+# Or using pip
+pip install -r requirements.txt
+```
 
----
+### 3. Run the Application
+```bash
+python run.py
+```
 
-## 🎯 Key Features of Unified App
+The application will be available at http://localhost:8081
 
-### 1. **Homepage Dashboard** (`/`)
+## Application Routes
+
+- **`/`** - Welcome page with contact information
+- **`/dashboard`** - Main analysis dashboard
+- **`/results`** - Analysis results with data tables
+- **`/pipeline`** - Pipeline management and controls
+- **`/symbols`** - Symbol upload and management
+
+## Key Features
+
+### Dashboard
 - Upload CSV files with stock symbols
 - Run analysis pipeline with one click
-- **Live data preview** with key metrics and top performers
+- Live data preview with key metrics
 - Quick action cards for navigation
-- Recent activity logs
 
-### 2. **Results Page** (`/results`)
+### Results Page
 - Interactive data tables with analysis results
 - Summary statistics and portfolio overview
 - Download options (CSV/Excel)
 - Visual metrics dashboard
 
-### 3. **Pipeline Management** (`/pipeline`)
+### Pipeline Management
 - Run complete pipeline or individual steps
 - Monitor execution logs in real-time
 - Step-by-step control over analysis process
-- Background execution with progress notifications
 
-### 4. **Symbol Management** (`/symbols`)
+### Symbol Management
 - Upload and validate CSV files
 - Preview uploaded data
 - Create sample CSV files
 - Clear and manage data
 
----
+## Typical Workflow
 
-## 📊 How It Works
-
-### Backend Integration
-- **Luigi Pipeline**: Runs in background threads
-- **Global File Management**: Unified file handling across UI and pipeline
-- **Real-time Updates**: Live notifications and log viewing
-- **Error Handling**: Comprehensive error reporting and recovery
-
-### Frontend Features
-- **Responsive Design**: Works on desktop and mobile
-- **Real-time Notifications**: Progress updates without page refresh
-- **Interactive Tables**: Sortable and searchable data views
-- **One-click Actions**: Upload, analyze, export with single clicks
-
----
-
-## 🔄 Typical Workflow
-
-1. **Start App**: `python app.py`
-2. **Upload Data**: Click "Upload CSV File" on homepage
-3. **Run Analysis**: Click "Run Analysis Pipeline"
-4. **Monitor Progress**: Watch notifications and logs
-5. **Preview Data**: See key metrics and top performers right on homepage
-6. **Full Results**: Click "View Complete Results" for detailed analysis
+1. **Start App**: `python run.py`
+2. **Navigate to Dashboard**: Click "Dashboard" in navigation
+3. **Upload Data**: Click "Upload CSV File" on dashboard
+4. **Run Analysis**: Click "Run Analysis Pipeline"
+5. **Monitor Progress**: Watch notifications and logs
+6. **View Results**: Navigate to Results page
 7. **Export Data**: Download from results page
 
----
-
-## 🆚 Comparison with Separate Apps
-
-| Feature | Separate (main.py + main_ui.py) | Unified (app.py) |
-|---------|--------------------------------|-------------------|
-| **Startup** | Run 2 separate commands | Single command |
-| **File Management** | Manual file path coordination | Global file state |
-| **Pipeline Control** | Command-line only | Web interface + CLI |
-| **Real-time Feedback** | Log files only | Live notifications |
-| **Data Export** | Manual file access | One-click downloads |
-| **Progress Monitoring** | Terminal output | Web dashboard |
-
----
-
-## 🛠️ Advanced Usage
-
-### Custom Configuration
-```python
-# Modify app.py run() parameters
-app.run(
-    port=8080,           # Change port
-    host='0.0.0.0',      # Allow external access
-    title='My Dashboard', # Custom title
-    debug=True           # Enable debug mode
-)
-```
-
-### Background Pipeline Execution
-The unified app runs Luigi pipelines in background threads, allowing:
-- Non-blocking UI interactions
-- Real-time progress updates
-- Multiple concurrent operations
-- Graceful error handling
-
-### File Management
-- **Global State**: `global_constants.py` manages current uploaded file
-- **Automatic Discovery**: System finds most recent uploaded file
-- **Persistent Storage**: Files retained between app restarts
-- **Validation**: Built-in CSV format checking
-
----
-
-## 🚨 Troubleshooting
+## Troubleshooting
 
 **App Won't Start**: Check dependencies with `pip list`
-**Port Busy**: Change port in `app.py` or kill process on 8080
-**Pipeline Fails**: Check `/pipeline` page for detailed logs
+**Port Busy**: Change port with `python run.py --port 8082`
+**Pipeline Fails**: Check Pipeline page for detailed logs
 **No Data**: Ensure CSV upload completed successfully
 
 **Quick Debug**:
 ```bash
-# Check if file uploaded correctly
-ls temp/symbols_*.csv
+# Check dependencies
+pip list
 
-# Check Luigi logs
-tail -f luigi.log
+# Run with different port
+python run.py --port 8082
 
-# Restart with debug mode
-python -c "from app import EquityAnalysisApp; app = EquityAnalysisApp(); app.run(debug=True)"
+# Check logs
+ls logs/
 ```
-
----
-
-This unified application provides the best of both worlds - powerful backend analysis with an intuitive web interface!

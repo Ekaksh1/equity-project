@@ -1,0 +1,82 @@
+import logging
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional, Union
+
+PROJECT_ROOT: Path = Path(__file__).parent.parent.absolute()
+FILE_DIR: Path = (PROJECT_ROOT / os.getenv("TEMP_DIR", "temp")).absolute()
+DATA_DIR: Path = (PROJECT_ROOT / os.getenv("DATA_DIR", "data")).absolute()
+LOGS_DIR: Path = (PROJECT_ROOT / "logs").absolute()
+PROCESS_DATA_FILE_PATH: Path = (DATA_DIR / "processed_data.xlsx").absolute()
+
+F1_THRESHOLD: float = 30.0
+PIOTROSKI_F1_SCORE_COLUMN: str = "Piotroski F1 Score"
+PIOTROSKI_F1_SCORE_DATE_COLUMN: str = "Piotroski F1 Score Date"
+BREAKOUT_TYPE_COLUMN_TEMPLATE: str = "{breakout_type}"
+BREAKOUT_DATE_COLUMN_TEMPLATE: str = "{breakout_type} Date"
+BREAKOUT_TYPE_COLUMN: str = "breakout_type"
+BREAKOUT_DATE_COLUMN: str = "breakout_date"
+MCAP_THRESHOLD_SMALL: float = 5e9
+MCAP_THRESHOLD_MID: float = 20e9
+MCAP_THRESHOLD_LARGE: float = 100e9
+
+_current_uploaded_file: Optional[Path] = None
+
+
+def init_project_dirs() -> None:
+    FILE_DIR.mkdir(parents=True, exist_ok=True)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def set_uploaded_file_path(file_path: Optional[Union[str, Path]]) -> None:
+    global _current_uploaded_file
+    if not file_path:
+        _current_uploaded_file = None
+        return
+    path = Path(file_path)
+    if path.exists() and path.is_file():
+        _current_uploaded_file = path
+    else:
+        raise FileNotFoundError(f"Uploaded file does not exist: {file_path}")
+
+
+def get_uploaded_file_path() -> Optional[Path]:
+    return _current_uploaded_file
+
+
+def get_most_recent_uploaded_file() -> Optional[Path]:
+    if not FILE_DIR.exists():
+        return None
+    csv_files = list(FILE_DIR.glob("symbols_*.csv"))
+    return max(csv_files, key=lambda x: x.stat().st_mtime) if csv_files else None
+
+
+def get_current_csv_file() -> Optional[Path]:
+    if _current_uploaded_file and _current_uploaded_file.exists():
+        return _current_uploaded_file
+    return get_most_recent_uploaded_file()
+
+
+def get_latest_financial_year(date: Optional[datetime] = None) -> int:
+    cutoff_month: int = 3
+    current_date: datetime = date or datetime.now(timezone.utc)
+    return current_date.year - 1 if current_date.month <= cutoff_month else current_date.year
+
+
+LATEST_FINANCIAL_YEAR: int = get_latest_financial_year()
+
+
+def get_logger(name: Optional[str] = None) -> logging.Logger:
+    logger = logging.getLogger(name or __name__)
+    if not logger.handlers:
+        logger.setLevel(logging.INFO)
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s"))
+        logger.addHandler(handler)
+        logger.propagate = False
+    return logger
+
+
+init_project_dirs()

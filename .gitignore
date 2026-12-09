@@ -1,3 +1,52 @@
+# Python
+__pycache__/
 *.pyc
-*.csv
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Ruff
+.ruff_cache/
+
+# Logs
+*.log
+logs/
+
+# Data & output
+data/
+temp/
 *.xlsx
+*.xlsb
+*.csv
+!sample_stocks.csv
+
+# Lock files
+uv.lock
+uv-*.lock
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Docs build
+docs/_build/
