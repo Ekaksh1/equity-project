@@ -55,8 +55,9 @@ class TestGatherRefresh(unittest.TestCase):
         self.assertEqual(out.loc["NEW.NS", "name"], "NEW.NS Ltd")
 
     def test_failed_refresh_keeps_existing_row(self):
-        count, out = self._run(fetch=lambda self: None)
-        self.assertEqual(count, 1)  # only NEW appended (with empty info)
+        count, out = self._run(fetch=lambda self: setattr(self, "fetch_error", "timeout"))
+        self.assertEqual(count, 0)
+        self.assertNotIn("NEW.NS", out.index)  # not saved, so it is retried
         self.assertEqual(out.loc["OLD.NS", "name"], "Old name")
 
 

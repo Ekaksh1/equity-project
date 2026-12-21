@@ -622,6 +622,14 @@ def _download_excel(df: pd.DataFrame):
         ui.notify(f"Download error: {e}", color="negative")
 
 
+def _notify_failures(failures: dict[str, str]):
+    if not failures:
+        return
+    shown = "; ".join(f"{symbol}: {reason}" for symbol, reason in list(failures.items())[:5])
+    more = f" and {len(failures) - 5} more" if len(failures) > 5 else ""
+    ui.notify(f"Could not fetch {len(failures)} symbols. {shown}{more}", color="warning", timeout=10000)
+
+
 def _run_full():
     csv = get_current_csv_file()
     if not csv:
@@ -631,14 +639,17 @@ def _run_full():
     try:
         result = run_full_pipeline(str(csv))
         ui.notify(f"Pipeline complete! Gathered: {result['step0_gathered']}, F1: {result['step1_f1_scores']}, Breakouts: {result['step2_breakouts']}, Swings: {result['step3_swings']}", color="positive")
+        _notify_failures(result["step0_failed"])
     except Exception as e:
         ui.notify(f"Pipeline error: {e}", color="negative")
 
 
 def _run_step(step: int):
     try:
-        result = run_step(step, get_current_csv_file() if step == 0 else None)
+        failures: dict[str, str] = {}
+        result = run_step(step, get_current_csv_file() if step == 0 else None, failures=failures)
         ui.notify(f"Step {step} complete: {result} records processed", color="positive")
+        _notify_failures(failures)
     except Exception as e:
         ui.notify(f"Step {step} error: {e}", color="negative")
 
@@ -653,24 +664,22 @@ def _open_upload_popup():
     dialog.open()
 
 
-def _handle_popup_upload(event: UploadEventArguments, dialog):
+async def _handle_popup_upload(event: UploadEventArguments, dialog):
     try:
-        content = event.content.read()
-        if not content:
+        if event.file.size() == 0:
             ui.notify("File is empty", color="negative")
             return
-        safe_name = sanitize_filename(event.name)
-        if not safe_name.endswith(".csv"):
+        safe_name = sanitize_filename(event.file.name)
+        if not safe_name.lower().endswith(".csv"):
             ui.notify("Only CSV files allowed", color="negative")
             return
-        if len(content) > 50 * 1024 * 1024:
+        if event.file.size() > 50 * 1024 * 1024:
             ui.notify("File too large (max 50MB)", color="negative")
             return
         ensure_directory(FILE_DIR)
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        file_path = FILE_DIR / f"symbols_{timestamp}_{safe_name}"
-        with open(file_path, "wb") as f:
-            f.write(content)
+        file_path = FILE_DIR / f"symbols_{timestamp}_{Path(safe_name).stem}.csv"
+        file_path.write_bytes(await event.file.read())
         validation = validate_csv_structure(file_path, required_columns=["SYMBOL"], min_rows=1)
         if not validation["is_valid"]:
             ui.notify(f"CSV validation failed: {', '.join(validation['errors'])}", color="negative")
@@ -737,5 +746,6 @@ def run_analysis():
     try:
         result = run_full_pipeline(str(csv))
         ui.notify(f"Pipeline complete! Gathered: {result['step0_gathered']}, F1: {result['step1_f1_scores']}, Breakouts: {result['step2_breakouts']}, Swings: {result['step3_swings']}", color="positive")
+        _notify_failures(result["step0_failed"])
     except Exception as e:
         ui.notify(f"Pipeline error: {e}", color="negative")

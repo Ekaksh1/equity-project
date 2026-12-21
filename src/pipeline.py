@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 import pandas as pd
 from tqdm import tqdm
@@ -51,12 +51,17 @@ def _is_stale(updated_at, max_age_hours: float) -> bool:
 def gather_equity_info(
     csv_file_path: Optional[Union[str, Path]] = None,
     max_age_hours: float = INFO_MAX_AGE_HOURS,
+    failures: Optional[dict[str, str]] = None,
 ) -> int:
     """Fetch company info for new symbols and refresh rows older than ``max_age_hours``.
 
     Refreshing only overwrites the info columns, so F-Scores and breakout results
     already in the workbook are kept. Returns the number of symbols fetched.
+
+    Symbols that could not be fetched are not saved, so the next run retries them.
+    Pass a dict as ``failures`` to receive them as ``{symbol: reason}``.
     """
+    failures = {} if failures is None else failures
     csv_path = Path(csv_file_path) if csv_file_path else get_current_csv_file()
     if not csv_path or not csv_path.exists():
         raise FileNotFoundError("No CSV file provided or found")
@@ -79,6 +84,9 @@ def gather_equity_info(
         existing_df["symbol"] = existing_df["symbol"].astype(str).map(normalize_stock_symbol)
         existing_df = existing_df.drop_duplicates(subset="symbol", keep="last")
         last_updated = dict(zip(existing_df["symbol"], existing_df.get("updated_at", pd.Series(dtype=object))))
+        # Older versions saved failed downloads as blank rows; treat those as never updated.
+        blank = existing_df.reindex(columns=["name", "market_capitalization", "current_price"]).isna().all(axis=1)
+        last_updated.update(dict.fromkeys(existing_df.loc[blank, "symbol"]))
     else:
         existing_df = pd.DataFrame()
         last_updated = {}
@@ -90,18 +98,23 @@ def gather_equity_info(
     results = []
     for symbol in tqdm(to_fetch, desc="Gathering equity info"):
         if not validate_stock_symbol(symbol):
+            failures[symbol] = "Invalid symbol"
             continue
         try:
-            data = EquityTicker(symbol=symbol).to_dict()
+            ticker = EquityTicker(symbol=symbol)
         except Exception as e:
             logger.error(f"Error fetching data for {symbol}: {e}")
+            failures[symbol] = str(e) or type(e).__name__
             continue
-        if symbol in last_updated and all(data.get(c) is None for c in ("name", "sector", "market_capitalization")):
-            logger.warning(f"Refresh for {symbol} returned no data; keeping existing row")
+        if ticker.fetch_error:
+            failures[symbol] = ticker.fetch_error
             continue
+        data = ticker.to_dict()
         data["symbol"] = symbol
         results.append(data)
 
+    if failures:
+        logger.warning(f"Could not fetch {len(failures)} symbols (will retry next run): {failures}")
     if not results:
         return 0
 
@@ -261,27 +274,36 @@ def scan_swings(window: int = 5) -> int:
     return len(results)
 
 
-def run_full_pipeline(csv_file_path: Optional[Union[str, Path]] = None) -> dict[str, int]:
+def run_full_pipeline(csv_file_path: Optional[Union[str, Path]] = None) -> dict[str, Any]:
     with safe_file_operation("full pipeline"):
         csv_path = Path(csv_file_path) if csv_file_path else get_current_csv_file()
         if not csv_path or not csv_path.exists():
             raise FileNotFoundError("No CSV file provided or found")
         set_uploaded_file_path(csv_path)
-        step0 = gather_equity_info(str(csv_path))
+        failures: dict[str, str] = {}
+        step0 = gather_equity_info(str(csv_path), failures=failures)
+        if failures and not PROCESS_DATA_FILE_PATH.exists():
+            symbol, reason = next(iter(failures.items()))
+            raise RuntimeError(f"No symbols could be fetched ({len(failures)} failed, e.g. {symbol}: {reason})")
         step1 = calculate_f1_scores()
         step2 = scan_breakouts()
         step3 = scan_swings()
         return {
             "step0_gathered": step0,
+            "step0_failed": failures,
             "step1_f1_scores": step1,
             "step2_breakouts": step2,
             "step3_swings": step3,
         }
 
 
-def run_step(step_num: int, csv_file_path: Optional[Union[str, Path]] = None) -> int:
+def run_step(
+    step_num: int,
+    csv_file_path: Optional[Union[str, Path]] = None,
+    failures: Optional[dict[str, str]] = None,
+) -> int:
     if step_num == 0:
-        return gather_equity_info(csv_file_path)
+        return gather_equity_info(csv_file_path, failures=failures)
     if step_num == 1:
         return calculate_f1_scores()
     if step_num == 2:

@@ -5,7 +5,7 @@ description = "Stock screening and analysis platform using Piotroski F-Score and
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
-    "nicegui>=2.0.0",
+    "nicegui>=3.0.0",
     "pandas>=2.0.0",
     "openpyxl>=3.1.0",
     "numpy>=1.24.0",

@@ -12,6 +12,8 @@ from src.utils import api_rate_limiter, validate_stock_symbol
 logger = get_logger(__name__)
 
 OHLCV_CACHE_TTL_SECONDS: int = 86400
+# Yahoo has used both names for the revenue row, so accept either.
+REVENUE_ROWS: tuple[str, ...] = ("Total Revenue", "Operating Revenue")
 
 
 def _to_number(val: Any, default: float = 0.0) -> float:
@@ -55,6 +57,7 @@ class EquityTicker:
         self.dividend_yield = dividend_yield
         self.beta = beta
         self.updated_at = updated_at or datetime.now()
+        self.fetch_error: Optional[str] = None
         if fetch and self.name is None and self.sector is None and self.industry is None:
             self._fetch_data()
 
@@ -65,6 +68,7 @@ class EquityTicker:
             info = getattr(ticker, "get_info", None) or getattr(ticker, "info", None)
             info = info() if callable(info) else info
             if not info:
+                self.fetch_error = "Yahoo returned no data"
                 logger.warning(f"No data found for symbol: {self.symbol}")
                 return
             self.name = info.get("longName") or info.get("shortName")
@@ -77,9 +81,14 @@ class EquityTicker:
             self.dividend_yield = info.get("dividendYield")
             self.beta = info.get("beta")
             self.updated_at = datetime.now()
+            if self.name is None and self.market_capitalization is None and self.current_price is None:
+                self.fetch_error = "Yahoo returned no company data (check the symbol)"
+                logger.warning(f"No company data for symbol: {self.symbol}")
         except (KeyError, ValueError) as e:
+            self.fetch_error = str(e) or type(e).__name__
             logger.warning(f"Incomplete data for {self.symbol}: {e}")
         except Exception as e:
+            self.fetch_error = str(e) or type(e).__name__
             logger.error(f"Error fetching data for {self.symbol}: {e}")
 
     def get_historical_data(self, years_ago: int = 1) -> pd.DataFrame:
@@ -209,6 +218,14 @@ class FundamentalAnalysis:
             return df.columns[position]
         return None
 
+    @staticmethod
+    def _find_row(df: pd.DataFrame, names: tuple[str, ...], columns: list[Any]) -> Optional[str]:
+        """Return the first row name with a value in every given column, so years stay comparable."""
+        for name in names:
+            if name in df.index and df.loc[name, columns].notna().all():
+                return name
+        return None
+
     def _calc_profitability(self) -> float:
         score = 0.0
         try:
@@ -307,9 +324,13 @@ class FundamentalAnalysis:
             if bs_recent is None or bs_prev is None or bs_recent == bs_prev:
                 return score
 
-            recent_revenue = _to_number(financials[fin_recent].get("Total Revenue"))
+            revenue_row = self._find_row(financials, REVENUE_ROWS, [fin_recent, fin_prev])
+            if revenue_row is None:
+                logger.warning(f"No revenue row for {self.symbol}; efficiency cannot be scored")
+                return score
+            recent_revenue = _to_number(financials[fin_recent].get(revenue_row))
             recent_cogs = _to_number(financials[fin_recent].get("Cost Of Revenue"))
-            prev_revenue = _to_number(financials[fin_prev].get("Total Revenue"))
+            prev_revenue = _to_number(financials[fin_prev].get(revenue_row))
             prev_cogs = _to_number(financials[fin_prev].get("Cost Of Revenue"))
             if recent_revenue > 0 and prev_revenue > 0:
                 if ((recent_revenue - recent_cogs) / recent_revenue) > ((prev_revenue - prev_cogs) / prev_revenue):
