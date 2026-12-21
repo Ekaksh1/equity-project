@@ -20,6 +20,12 @@ BREAKOUT_DATE_COLUMN: str = "breakout_date"
 MCAP_THRESHOLD_SMALL: float = 5e9
 MCAP_THRESHOLD_MID: float = 20e9
 MCAP_THRESHOLD_LARGE: float = 100e9
+# Step 1 only scores stocks above this market cap. Yahoo reports market cap in the
+# listing's own currency (INR for .NS/.BO, USD for US tickers), so 50e9 is about
+# ₹5,000 crore for NSE stocks but $50B for US stocks.
+F1_MCAP_THRESHOLD: float = float(os.getenv("F1_MCAP_THRESHOLD", "50e9"))
+# Step 0 re-fetches company info for rows whose updated_at is older than this.
+INFO_MAX_AGE_HOURS: float = float(os.getenv("INFO_MAX_AGE_HOURS", "24"))
 
 _current_uploaded_file: Optional[Path] = None
 

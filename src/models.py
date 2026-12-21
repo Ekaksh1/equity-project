@@ -1,14 +1,17 @@
 from datetime import datetime
+import time
 from functools import lru_cache
 from typing import Any, Optional
 
 import pandas as pd
 import yfinance as yf
 
-from src.config import get_logger
+from src.config import FILE_DIR, get_logger
 from src.utils import api_rate_limiter, validate_stock_symbol
 
 logger = get_logger(__name__)
+
+OHLCV_CACHE_TTL_SECONDS: int = 86400
 
 
 def _to_number(val: Any, default: float = 0.0) -> float:
@@ -34,6 +37,7 @@ class EquityTicker:
         dividend_yield: Optional[float] = None,
         beta: Optional[float] = None,
         updated_at: Optional[datetime] = None,
+        fetch: bool = True,
     ):
         if not symbol:
             raise ValueError("Symbol cannot be empty")
@@ -51,7 +55,7 @@ class EquityTicker:
         self.dividend_yield = dividend_yield
         self.beta = beta
         self.updated_at = updated_at or datetime.now()
-        if self.name is None and self.sector is None and self.industry is None:
+        if fetch and self.name is None and self.sector is None and self.industry is None:
             self._fetch_data()
 
     def _fetch_data(self) -> None:
@@ -79,11 +83,28 @@ class EquityTicker:
             logger.error(f"Error fetching data for {self.symbol}: {e}")
 
     def get_historical_data(self, years_ago: int = 1) -> pd.DataFrame:
+        # Pickle keeps the DatetimeIndex and dtypes and needs no extra dependency
+        # (parquet would require pyarrow/fastparquet, which aren't installed).
+        cache_dir = FILE_DIR / "ohlcv_cache"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_file = cache_dir / f"{self.symbol}_{years_ago}y.pkl"
+        try:
+            if cache_file.exists() and (time.time() - cache_file.stat().st_mtime) < OHLCV_CACHE_TTL_SECONDS:
+                return pd.read_pickle(cache_file)
+        except Exception as e:
+            logger.warning(f"Ignoring unreadable OHLCV cache for {self.symbol}: {e}")
         try:
             api_rate_limiter.wait_if_needed()
             ticker = yf.Ticker(self.symbol)
             hist = ticker.history(period=f"{years_ago}y")
-            return hist if hist is not None else pd.DataFrame()
+            if hist is None:
+                hist = pd.DataFrame()
+            if not hist.empty:
+                try:
+                    hist.to_pickle(cache_file)
+                except Exception as e:
+                    logger.warning(f"Could not write OHLCV cache for {self.symbol}: {e}")
+            return hist
         except Exception as e:
             logger.error(f"Error fetching historical data for {self.symbol}: {e}")
             return pd.DataFrame()

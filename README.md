@@ -65,7 +65,9 @@ equity-project/
 ## Configuration
 
 Key configuration lives in [src/config.py](src/config.py):
-- `F1_THRESHOLD`: Minimum F-Score (default `30.0` on a `0–100` scale)
+- `F1_THRESHOLD`: Minimum F-Score for the breakout scan (default `30.0` on a `0–100` scale)
+- `F1_MCAP_THRESHOLD`: Minimum market cap for F-Score scoring (default `50e9`, in the listing's currency; override with the `F1_MCAP_THRESHOLD` env var)
+- `INFO_MAX_AGE_HOURS`: Step 0 re-fetches company info older than this (default `24`)
 - `MCAP_THRESHOLD_SMALL` / `MCAP_THRESHOLD_MID` / `MCAP_THRESHOLD_LARGE`: Market cap thresholds
 - `PROCESS_DATA_FILE_PATH`: Output workbook path (`data/processed_data.xlsx`)
 

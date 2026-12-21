@@ -1,0 +1,85 @@
+"""Tests for step 0 refresh behaviour and the step 1 market-cap cutoff (no network)."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import pandas as pd
+
+from src import pipeline
+from src.models import EquityTicker
+from src.utils import safe_read_excel, safe_write_excel
+
+
+def _fake_fetch(self):
+    self.name = f"{self.symbol} Ltd"
+    self.sector = "Tech"
+    self.market_capitalization = 999
+    self.current_price = 123.0
+
+
+class TestGatherRefresh(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.xlsx = Path(self.tmp.name) / "processed.xlsx"
+        self.csv = Path(self.tmp.name) / "symbols.csv"
+        self.csv.write_text("symbol\nOLD.NS\nFRESH.NS\nNEW.NS\n", encoding="utf-8")
+        now = pd.Timestamp.now()
+        safe_write_excel(pd.DataFrame({
+            "symbol": ["OLD.NS", "FRESH.NS"],
+            "name": ["Old name", "Fresh name"],
+            "market_capitalization": [1, 2],
+            "current_price": [10.0, 20.0],
+            "updated_at": [now - pd.Timedelta(days=3), now - pd.Timedelta(hours=1)],
+            "Piotroski F1 Score": [55.0, 65.0],
+        }), self.xlsx)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _run(self, fetch=_fake_fetch):
+        with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", self.xlsx), \
+                patch.object(EquityTicker, "_fetch_data", fetch):
+            count = pipeline.gather_equity_info(self.csv, max_age_hours=24)
+        return count, safe_read_excel(self.xlsx).set_index("symbol")
+
+    def test_refreshes_stale_adds_new_keeps_fresh(self):
+        count, out = self._run()
+        self.assertEqual(count, 2)  # OLD (stale) + NEW
+        self.assertEqual(len(out), 3)
+        self.assertEqual(out.loc["OLD.NS", "name"], "OLD.NS Ltd")
+        self.assertEqual(out.loc["OLD.NS", "current_price"], 123.0)
+        self.assertEqual(out.loc["OLD.NS", "Piotroski F1 Score"], 55.0)  # results kept
+        self.assertEqual(out.loc["FRESH.NS", "name"], "Fresh name")      # not refetched
+        self.assertEqual(out.loc["NEW.NS", "name"], "NEW.NS Ltd")
+
+    def test_failed_refresh_keeps_existing_row(self):
+        count, out = self._run(fetch=lambda self: None)
+        self.assertEqual(count, 1)  # only NEW appended (with empty info)
+        self.assertEqual(out.loc["OLD.NS", "name"], "Old name")
+
+
+class TestF1Cutoff(unittest.TestCase):
+    def test_default_cutoff_comes_from_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            xlsx = Path(tmp) / "processed.xlsx"
+            safe_write_excel(pd.DataFrame({
+                "symbol": ["BIG.NS", "SMALL.NS"], "market_capitalization": [2000, 500],
+            }), xlsx)
+            scored = []
+
+            class FakeAnalysis:
+                def __init__(self, symbol):
+                    scored.append(symbol)
+                    self.f_score = 50.0
+
+            with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", xlsx), \
+                    patch.object(pipeline, "F1_MCAP_THRESHOLD", 1000), \
+                    patch.object(pipeline, "FundamentalAnalysis", FakeAnalysis):
+                self.assertEqual(pipeline.calculate_f1_scores(), 1)
+        self.assertEqual(scored, ["BIG.NS"])
+
+
+if __name__ == "__main__":
+    unittest.main()

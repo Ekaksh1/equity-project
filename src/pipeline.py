@@ -7,7 +7,9 @@ from tqdm import tqdm
 from src.config import (
     BREAKOUT_DATE_COLUMN_TEMPLATE,
     BREAKOUT_TYPE_COLUMN_TEMPLATE,
+    F1_MCAP_THRESHOLD,
     F1_THRESHOLD,
+    INFO_MAX_AGE_HOURS,
     PIOTROSKI_F1_SCORE_COLUMN,
     PIOTROSKI_F1_SCORE_DATE_COLUMN,
     PROCESS_DATA_FILE_PATH,
@@ -17,6 +19,7 @@ from src.config import (
 )
 from src.models import EquityTicker, FundamentalAnalysis
 from src.utils import (
+    normalize_stock_symbol,
     safe_append_to_excel,
     safe_file_operation,
     safe_read_csv,
@@ -30,7 +33,30 @@ from src.utils import (
 logger = get_logger(__name__)
 
 
-def gather_equity_info(csv_file_path: Optional[Union[str, Path]] = None) -> int:
+INFO_COLUMNS = [
+    "name", "sector", "industry", "market_capitalization", "current_price",
+    "volume", "pe_ratio", "dividend_yield", "beta", "updated_at",
+]
+
+
+def _is_stale(updated_at, max_age_hours: float) -> bool:
+    ts = pd.to_datetime(updated_at, errors="coerce")
+    if pd.isna(ts):
+        return True
+    if ts.tzinfo is not None:
+        ts = ts.tz_convert(None)
+    return (pd.Timestamp.now() - ts) > pd.Timedelta(hours=max_age_hours)
+
+
+def gather_equity_info(
+    csv_file_path: Optional[Union[str, Path]] = None,
+    max_age_hours: float = INFO_MAX_AGE_HOURS,
+) -> int:
+    """Fetch company info for new symbols and refresh rows older than ``max_age_hours``.
+
+    Refreshing only overwrites the info columns, so F-Scores and breakout results
+    already in the workbook are kept. Returns the number of symbols fetched.
+    """
     csv_path = Path(csv_file_path) if csv_file_path else get_current_csv_file()
     if not csv_path or not csv_path.exists():
         raise FileNotFoundError("No CSV file provided or found")
@@ -39,43 +65,68 @@ def gather_equity_info(csv_file_path: Optional[Union[str, Path]] = None) -> int:
         raise ValueError(f"CSV validation failed: {', '.join(validation['errors'])}")
 
     df = safe_read_csv(csv_path)
-    df["SYMBOL"] = df["SYMBOL"].astype(str).str.strip().str.upper()
-    df = df[df["SYMBOL"].str.len() > 0]
+    df.columns = [str(c).strip().upper() for c in df.columns]
+    raw_symbols = df["SYMBOL"].dropna().astype(str).tolist()
+    normalized_symbols = list(dict.fromkeys(s for s in (normalize_stock_symbol(raw) for raw in raw_symbols) if s))
 
-    existing = set()
+    existing_df = pd.DataFrame()
     if PROCESS_DATA_FILE_PATH.exists():
         try:
             existing_df = safe_read_excel(PROCESS_DATA_FILE_PATH)
-            if "symbol" in existing_df.columns:
-                existing = set(existing_df["symbol"].dropna().astype(str).tolist())
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"Could not read {PROCESS_DATA_FILE_PATH}, starting fresh: {e}")
+    if "symbol" in existing_df.columns:
+        existing_df["symbol"] = existing_df["symbol"].astype(str).map(normalize_stock_symbol)
+        existing_df = existing_df.drop_duplicates(subset="symbol", keep="last")
+        last_updated = dict(zip(existing_df["symbol"], existing_df.get("updated_at", pd.Series(dtype=object))))
+    else:
+        existing_df = pd.DataFrame()
+        last_updated = {}
 
-    new_symbols = [s for s in df["SYMBOL"].tolist() if s not in existing]
+    to_fetch = [
+        s for s in normalized_symbols
+        if s not in last_updated or _is_stale(last_updated[s], max_age_hours)
+    ]
     results = []
-    for symbol in tqdm(new_symbols, desc="Gathering equity info"):
+    for symbol in tqdm(to_fetch, desc="Gathering equity info"):
         if not validate_stock_symbol(symbol):
             continue
         try:
-            ticker = EquityTicker(symbol=symbol)
-            data = ticker.to_dict()
-            data["symbol"] = symbol
-            results.append(data)
+            data = EquityTicker(symbol=symbol).to_dict()
         except Exception as e:
             logger.error(f"Error fetching data for {symbol}: {e}")
+            continue
+        if symbol in last_updated and all(data.get(c) is None for c in ("name", "sector", "market_capitalization")):
+            logger.warning(f"Refresh for {symbol} returned no data; keeping existing row")
+            continue
+        data["symbol"] = symbol
+        results.append(data)
 
-    if results:
-        new_df = pd.DataFrame(results)
-        if PROCESS_DATA_FILE_PATH.exists():
-            existing_df = safe_read_excel(PROCESS_DATA_FILE_PATH)
-            combined = pd.concat([existing_df, new_df], ignore_index=True)
-        else:
-            combined = new_df
-        safe_write_excel(combined, PROCESS_DATA_FILE_PATH)
+    if not results:
+        return 0
+
+    fetched = pd.DataFrame(results).set_index("symbol")
+    if existing_df.empty:
+        combined = fetched.reset_index()
+    else:
+        combined = existing_df.set_index("symbol")
+        for col in INFO_COLUMNS:
+            if col not in combined.columns:
+                combined[col] = None
+            combined[col] = combined[col].astype(object)
+        refreshed = fetched.index.intersection(combined.index)
+        combined.loc[refreshed, INFO_COLUMNS] = fetched.loc[refreshed, INFO_COLUMNS].astype(object)
+        new_rows = fetched.loc[fetched.index.difference(combined.index)]
+        combined = pd.concat([combined, new_rows]).reset_index()
+        combined = combined.rename(columns={"index": "symbol"})
+        logger.info(f"Refreshed {len(refreshed)} symbols, added {len(new_rows)} new")
+    safe_write_excel(combined, PROCESS_DATA_FILE_PATH)
     return len(results)
 
 
-def calculate_f1_scores(mcap_threshold: float = 50e9) -> int:
+def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
+    if mcap_threshold is None:
+        mcap_threshold = F1_MCAP_THRESHOLD
     if not PROCESS_DATA_FILE_PATH.exists():
         raise FileNotFoundError("No processed data file. Run gather_equity_info first.")
     df = safe_read_excel(PROCESS_DATA_FILE_PATH)
@@ -90,7 +141,7 @@ def calculate_f1_scores(mcap_threshold: float = 50e9) -> int:
         if not validate_stock_symbol(symbol):
             continue
         try:
-            ticker = EquityTicker(symbol=symbol)
+            ticker = EquityTicker(symbol=symbol, fetch=False)
             if not ticker.is_valid():
                 continue
             analysis = FundamentalAnalysis(symbol=symbol)
@@ -123,15 +174,13 @@ def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type
 
     breakout_col = BREAKOUT_TYPE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
     breakout_date_col = BREAKOUT_DATE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
-    df[breakout_col] = False
-    df[breakout_date_col] = None
     breakouts = []
 
     for symbol in tqdm(eligible["symbol"].dropna().astype(str).tolist(), desc=f"Scanning for {breakout_type}"):
         if not validate_stock_symbol(symbol):
             continue
         try:
-            ticker = EquityTicker(symbol=symbol)
+            ticker = EquityTicker(symbol=symbol, fetch=False)
             hist = ticker.get_historical_data(years_ago=1)
             if hist is None or hist.empty or len(hist) < max(upper_window, 20) + 10:
                 continue
@@ -157,8 +206,10 @@ def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type
         except Exception as e:
             logger.error(f"Error analyzing {symbol}: {e}")
 
-    df[breakout_col] = df["symbol"].isin(breakouts)
-    df[breakout_date_col] = pd.Timestamp.now()
+    breakout_mask = df["symbol"].isin(breakouts)
+    df[breakout_col] = breakout_mask
+    df[breakout_date_col] = pd.NaT
+    df.loc[breakout_mask, breakout_date_col] = pd.Timestamp.now()
     safe_write_excel(df, PROCESS_DATA_FILE_PATH)
     return len(breakouts)
 
@@ -176,7 +227,7 @@ def scan_swings(window: int = 5) -> int:
         if not validate_stock_symbol(symbol):
             continue
         try:
-            ticker = EquityTicker(symbol=symbol)
+            ticker = EquityTicker(symbol=symbol, fetch=False)
             hist = ticker.get_historical_data(years_ago=1)
             if hist is None or hist.empty or len(hist) < window * 2 + 1:
                 continue

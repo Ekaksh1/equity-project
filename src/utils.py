@@ -107,10 +107,12 @@ def validate_csv_structure(file_path: Union[str, Path], required_columns: Option
         "info": {"rows": len(df), "columns": len(df.columns), "column_names": df.columns.tolist()},
     }
     if required_columns:
-        missing = set(required_columns) - set(df.columns)
+        normalized_cols = {str(c).strip().upper() for c in df.columns}
+        required_upper = {str(c).strip().upper() for c in required_columns}
+        missing = required_upper - normalized_cols
         if missing:
             result["is_valid"] = False
-            result["errors"].append(f"Missing columns: {list(missing)}")
+            result["errors"].append(f"Missing columns: {sorted(missing)}")
     if len(df) < min_rows:
         result["is_valid"] = False
         result["errors"].append(f"Need {min_rows} rows, got {len(df)}")
@@ -139,6 +141,17 @@ def safe_file_operation(operation_name: str = "file operation") -> Generator[Non
         raise
     finally:
         gc.collect()
+
+
+def normalize_stock_symbol(symbol: str, default_suffix: str = ".NS") -> str:
+    if not isinstance(symbol, str):
+        return ""
+    cleaned = symbol.strip().upper()
+    if not cleaned:
+        return ""
+    if default_suffix and "." not in cleaned:
+        cleaned = f"{cleaned}{default_suffix}"
+    return cleaned
 
 
 def validate_stock_symbol(symbol: str) -> bool:
