@@ -1,6 +1,7 @@
 """Unit tests for models and pipeline helpers without network calls."""
 
 import unittest
+from unittest.mock import patch
 
 import pandas as pd
 
@@ -19,6 +20,13 @@ class TestModels(unittest.TestCase):
         self.assertEqual(ticker.symbol, "TCS.NS")
         self.assertTrue(ticker.is_valid())
         self.assertEqual(ticker.to_dict()["sector"], "Technology")
+
+    def test_equity_ticker_fetch_false_skips_network(self):
+        with patch("src.models.yf.Ticker") as mock_yf:
+            ticker = EquityTicker(symbol="reliance.ns", fetch=False)
+            mock_yf.assert_not_called()
+        self.assertEqual(ticker.symbol, "RELIANCE.NS")
+        self.assertIsNone(ticker.name)
 
     def test_fundamental_analysis_f_score(self):
         dates = [pd.Timestamp("2025-03-31"), pd.Timestamp("2024-03-31")]
@@ -57,7 +65,45 @@ class TestModels(unittest.TestCase):
             },
         )
         self.assertIsNotNone(analysis.f_score)
-        self.assertGreater(analysis.f_score, 0.0)
+        self.assertEqual(analysis.f_score, 100.0)
+        self.assertEqual(analysis.get_traditional_f_score(), 9)
+
+    def test_fundamental_analysis_misaligned_dates(self):
+        financials = pd.DataFrame(
+            {
+                pd.Timestamp("2025-03-31"): [120.0, 1000.0, 600.0],
+                pd.Timestamp("2024-03-31"): [80.0, 900.0, 600.0],
+            },
+            index=["Net Income", "Total Revenue", "Cost Of Revenue"],
+        )
+        balance_sheet = pd.DataFrame(
+            {
+                pd.Timestamp("2025-03-29"): [1000.0, 100.0, 300.0, 100.0, 1000.0],
+                pd.Timestamp("2024-03-30"): [1000.0, 200.0, 200.0, 100.0, 1000.0],
+            },
+            index=[
+                "Total Assets",
+                "Long Term Debt",
+                "Current Assets",
+                "Current Liabilities",
+                "Ordinary Shares Number",
+            ],
+        )
+        cash_flow = pd.DataFrame(
+            {pd.Timestamp("2025-04-01"): [150.0], pd.Timestamp("2024-04-01"): [90.0]},
+            index=["Operating Cash Flow"],
+        )
+
+        analysis = FundamentalAnalysis(
+            symbol="INFY.NS",
+            financial_data={
+                "financials": financials,
+                "balance_sheet": balance_sheet,
+                "cash_flow": cash_flow,
+                "info": {},
+            },
+        )
+        self.assertEqual(analysis.f_score, 100.0)
         self.assertEqual(analysis.get_traditional_f_score(), 9)
 
 

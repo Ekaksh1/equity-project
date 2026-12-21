@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any, Generator, Optional, Union
 
 import pandas as pd
-from openpyxl import load_workbook
 
 from src.config import get_logger
 
@@ -66,36 +65,34 @@ def safe_read_excel(file_path: Union[str, Path], sheet_name: Union[str, int] = 0
     return df
 
 
-def safe_write_excel(df: pd.DataFrame, file_path: Union[str, Path], sheet_name: str = "Sheet1", **kwargs) -> Path:
+def safe_write_excel(
+    df: pd.DataFrame,
+    file_path: Union[str, Path],
+    sheet_name: str = "Sheet1",
+    replace_file: bool = False,
+    **kwargs,
+) -> Path:
     output_path = Path(file_path)
     ensure_directory(output_path.parent)
     kwargs.setdefault("index", False)
-    df.to_excel(output_path, sheet_name=sheet_name, **kwargs)
-    logger.info(f"Wrote Excel: {output_path} ({len(df)} rows)")
+
+    if output_path.exists() and not replace_file:
+        try:
+            with pd.ExcelWriter(output_path, engine="openpyxl", mode="a", if_sheet_exists="replace") as writer:
+                df.to_excel(writer, sheet_name=sheet_name, **kwargs)
+            logger.info(f"Wrote Excel: {output_path} ({len(df)} rows, sheet={sheet_name})")
+            return output_path
+        except Exception:
+            pass
+
+    with pd.ExcelWriter(output_path, engine="openpyxl", mode="w") as writer:
+        df.to_excel(writer, sheet_name=sheet_name, **kwargs)
+    logger.info(f"Wrote Excel: {output_path} ({len(df)} rows, sheet={sheet_name})")
     return output_path
 
 
 def safe_append_to_excel(df: pd.DataFrame, file_path: Union[str, Path], sheet_name: str = "Sheet1", **kwargs) -> Path:
-    output_path = Path(file_path)
-    ensure_directory(output_path.parent)
-    kwargs.setdefault("index", False)
-    if output_path.exists():
-        try:
-            existing = load_workbook(output_path)
-            if sheet_name in existing.sheetnames:
-                del existing[sheet_name]
-            existing.save(output_path)
-        except Exception:
-            pass
-        mode = "a"
-        writer_kwargs: dict[str, Any] = {"engine": "openpyxl", "mode": mode, "if_sheet_exists": "replace"}
-    else:
-        writer_kwargs = {"engine": "openpyxl", "mode": "w"}
-
-    with pd.ExcelWriter(output_path, **writer_kwargs) as writer:
-        df.to_excel(writer, sheet_name=sheet_name, **kwargs)
-    logger.info(f"Appended to Excel: {output_path} ({len(df)} rows, sheet={sheet_name})")
-    return output_path
+    return safe_write_excel(df, file_path, sheet_name=sheet_name, replace_file=False, **kwargs)
 
 
 def validate_csv_structure(file_path: Union[str, Path], required_columns: Optional[list[str]] = None, min_rows: int = 0) -> dict[str, Any]:

@@ -53,6 +53,16 @@ class TestConfig(unittest.TestCase):
             config.set_uploaded_file_path(None)
             temp_path.unlink(missing_ok=True)
 
+    def test_logger_writes_to_log_file(self):
+        test_logger = config.get_logger("src.test_logging")
+        self.assertTrue(test_logger.propagate)
+        marker = "test-file-logging-marker"
+        test_logger.info(marker)
+        for handler in config.logging.getLogger().handlers:
+            handler.flush()
+        self.assertTrue(config.LOG_FILE_PATH.exists())
+        self.assertIn(marker, config.LOG_FILE_PATH.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

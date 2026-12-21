@@ -232,18 +232,20 @@ def scan_swings(window: int = 5) -> int:
             if hist is None or hist.empty or len(hist) < window * 2 + 1:
                 continue
             last_price = hist["Close"].iloc[-1]
-            for i in range(window, len(hist) - window):
-                high = hist["High"].iloc[i]
-                low = hist["Low"].iloc[i]
-                date = hist["Date"].iloc[i] if "Date" in hist.columns else hist.index[i]
-                left_max = hist["High"].iloc[i - window : i].max()
-                right_max = hist["High"].iloc[i + 1 : i + window + 1].max()
-                if high > left_max and high > right_max and high > last_price:
-                    results.append((symbol, str(date), "swing_high", high))
-                left_min = hist["Low"].iloc[i - window : i].min()
-                right_min = hist["Low"].iloc[i + 1 : i + window + 1].min()
-                if low < left_min and low < right_min and low < last_price:
-                    results.append((symbol, str(date), "swing_low", low))
+            high = hist["High"]
+            low = hist["Low"]
+            left_high_max = high.rolling(window=window, min_periods=window).max().shift(1)
+            right_high_max = high.iloc[::-1].rolling(window=window, min_periods=window).max().shift(1).iloc[::-1]
+            left_low_min = low.rolling(window=window, min_periods=window).min().shift(1)
+            right_low_min = low.iloc[::-1].rolling(window=window, min_periods=window).min().shift(1).iloc[::-1]
+            high_mask = (high > left_high_max) & (high > right_high_max) & (high > last_price)
+            low_mask = (low < left_low_min) & (low < right_low_min) & (low < last_price)
+            dates = hist["Date"] if "Date" in hist.columns else pd.Series(hist.index, index=hist.index)
+            for i in hist.index[window:len(hist) - window]:
+                if high_mask.loc[i]:
+                    results.append((symbol, str(dates.loc[i]), "swing_high", float(high.loc[i])))
+                if low_mask.loc[i]:
+                    results.append((symbol, str(dates.loc[i]), "swing_low", float(low.loc[i])))
         except Exception as e:
             logger.error(f"Error processing {symbol}: {e}")
 

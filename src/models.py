@@ -155,7 +155,6 @@ class FundamentalAnalysis:
                 "financials": financials,
                 "balance_sheet": balance_sheet,
                 "cash_flow": cash_flow,
-                "info": ticker.info,
             }
         except Exception as e:
             logger.error(f"Error fetching financial data for {symbol}: {e}")
@@ -169,8 +168,9 @@ class FundamentalAnalysis:
             profitability = self._calc_profitability()
             leverage = self._calc_leverage()
             efficiency = self._calc_efficiency()
-            weighted = profitability * 0.5 + leverage * 0.3 + efficiency * 0.2
-            self.f_score = min(100.0, max(0.0, weighted * 100 / 9))
+            # Max raw scores: profitability=4 (50%), leverage=3 (30%), efficiency=2 (20%)
+            weighted = (profitability / 4.0) * 50.0 + (leverage / 3.0) * 30.0 + (efficiency / 2.0) * 20.0
+            self.f_score = round(min(100.0, max(0.0, weighted)), 2)
             self.score_breakdown = {
                 "profitability": profitability,
                 "leverage": leverage,
@@ -180,6 +180,34 @@ class FundamentalAnalysis:
         except Exception as e:
             logger.error(f"Error calculating F-score for {self.symbol}: {e}")
             self.f_score = 0.0
+
+    @staticmethod
+    def _match_period_column(df: pd.DataFrame, ref_col: Any, position: int) -> Any:
+        if df is None or df.empty or df.columns.size == 0:
+            return None
+        if ref_col in df.columns:
+            return ref_col
+        try:
+            ref_dt = pd.to_datetime(ref_col)
+            best_col = None
+            best_diff = None
+            for col in df.columns:
+                try:
+                    col_dt = pd.to_datetime(col)
+                except Exception:
+                    continue
+                if col_dt.year == ref_dt.year:
+                    diff = abs((col_dt - ref_dt).days)
+                    if best_diff is None or diff < best_diff:
+                        best_diff = diff
+                        best_col = col
+            if best_col is not None:
+                return best_col
+        except Exception:
+            pass
+        if 0 <= position < df.columns.size:
+            return df.columns[position]
+        return None
 
     def _calc_profitability(self) -> float:
         score = 0.0
@@ -192,29 +220,33 @@ class FundamentalAnalysis:
             if financials.empty or balance_sheet.empty:
                 return score
 
-            net_income = 0.0
-            recent_date = financials.columns[0]
-            if recent_date in balance_sheet.columns:
-                net_income = _to_number(financials[recent_date].get("Net Income"))
-                total_assets = _to_number(balance_sheet[recent_date].get("Total Assets"))
+            fin_recent = financials.columns[0]
+            bs_recent = self._match_period_column(balance_sheet, fin_recent, 0)
+            net_income = _to_number(financials[fin_recent].get("Net Income"))
+
+            if bs_recent is not None:
+                total_assets = _to_number(balance_sheet[bs_recent].get("Total Assets"))
                 if total_assets > 0:
                     roa = net_income / total_assets
                     if roa > 0:
                         score += 1
                     if financials.columns.size >= 2 and balance_sheet.columns.size >= 2:
-                        prev_date = financials.columns[1]
-                        if prev_date in balance_sheet.columns:
-                            prev_net_income = _to_number(financials[prev_date].get("Net Income"))
-                            prev_total_assets = _to_number(balance_sheet[prev_date].get("Total Assets"))
+                        fin_prev = financials.columns[1]
+                        bs_prev = self._match_period_column(balance_sheet, fin_prev, 1)
+                        if bs_prev is not None and bs_prev != bs_recent:
+                            prev_net_income = _to_number(financials[fin_prev].get("Net Income"))
+                            prev_total_assets = _to_number(balance_sheet[bs_prev].get("Total Assets"))
                             if prev_total_assets > 0 and roa > (prev_net_income / prev_total_assets):
                                 score += 1
 
-            if not cash_flow.empty and recent_date in cash_flow.columns:
-                operating_cf = _to_number(cash_flow[recent_date].get("Operating Cash Flow"))
-                if operating_cf > 0:
-                    score += 1
-                    if operating_cf > net_income:
+            if not cash_flow.empty:
+                cf_recent = self._match_period_column(cash_flow, fin_recent, 0)
+                if cf_recent is not None:
+                    operating_cf = _to_number(cash_flow[cf_recent].get("Operating Cash Flow"))
+                    if operating_cf > 0:
                         score += 1
+                        if operating_cf > net_income:
+                            score += 1
         except Exception as e:
             logger.error(f"Error calculating profitability score for {self.symbol}: {e}")
         return score
@@ -268,21 +300,23 @@ class FundamentalAnalysis:
                 or balance_sheet.columns.size < 2
             ):
                 return score
-            recent_date = financials.columns[0]
-            prev_date = financials.columns[1]
-            if recent_date not in balance_sheet.columns or prev_date not in balance_sheet.columns:
+            fin_recent = financials.columns[0]
+            fin_prev = financials.columns[1]
+            bs_recent = self._match_period_column(balance_sheet, fin_recent, 0)
+            bs_prev = self._match_period_column(balance_sheet, fin_prev, 1)
+            if bs_recent is None or bs_prev is None or bs_recent == bs_prev:
                 return score
 
-            recent_revenue = _to_number(financials[recent_date].get("Total Revenue"))
-            recent_cogs = _to_number(financials[recent_date].get("Cost Of Revenue"))
-            prev_revenue = _to_number(financials[prev_date].get("Total Revenue"))
-            prev_cogs = _to_number(financials[prev_date].get("Cost Of Revenue"))
+            recent_revenue = _to_number(financials[fin_recent].get("Total Revenue"))
+            recent_cogs = _to_number(financials[fin_recent].get("Cost Of Revenue"))
+            prev_revenue = _to_number(financials[fin_prev].get("Total Revenue"))
+            prev_cogs = _to_number(financials[fin_prev].get("Cost Of Revenue"))
             if recent_revenue > 0 and prev_revenue > 0:
                 if ((recent_revenue - recent_cogs) / recent_revenue) > ((prev_revenue - prev_cogs) / prev_revenue):
                     score += 1
 
-            recent_assets = _to_number(balance_sheet[recent_date].get("Total Assets"))
-            prev_assets = _to_number(balance_sheet[prev_date].get("Total Assets"))
+            recent_assets = _to_number(balance_sheet[bs_recent].get("Total Assets"))
+            prev_assets = _to_number(balance_sheet[bs_prev].get("Total Assets"))
             recent_turnover = (recent_revenue / recent_assets) if recent_assets > 0 else 0.0
             prev_turnover = (prev_revenue / prev_assets) if prev_assets > 0 else 0.0
             if recent_turnover > prev_turnover:

@@ -8,7 +8,7 @@ from nicegui.events import UploadEventArguments
 from src.config import (
     F1_THRESHOLD,
     FILE_DIR,
-    LOGS_DIR,
+    LOG_FILE_PATH,
     PROCESS_DATA_FILE_PATH,
     get_current_csv_file,
     set_uploaded_file_path,
@@ -16,6 +16,7 @@ from src.config import (
 from src.pipeline import run_full_pipeline, run_step
 from src.utils import (
     ensure_directory,
+    normalize_stock_symbol,
     safe_read_csv,
     safe_read_excel,
     safe_write_csv,
@@ -32,7 +33,7 @@ def setup_global_styles():
     ui.add_head_html("""
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
-        
+
         :root {
             --primary: #6366f1;
             --primary-dark: #4f46e5;
@@ -60,32 +61,32 @@ def setup_global_styles():
             --radius-xl: 1rem;
             --radius-2xl: 1.5rem;
         }
-        
+
         * {
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         }
-        
+
         body {
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
             min-height: 100vh;
             margin: 0;
             padding: 0;
         }
-        
+
         .glass-card {
             background: rgba(255, 255, 255, 0.95);
             backdrop-filter: blur(20px);
             border: 1px solid rgba(255, 255, 255, 0.2);
             box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
         }
-        
+
         .gradient-text {
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             background-clip: text;
         }
-        
+
         .modern-button {
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
             border: none;
@@ -96,16 +97,16 @@ def setup_global_styles():
             transition: all 0.3s ease;
             box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
         }
-        
+
         .modern-button:hover {
             transform: translateY(-2px);
             box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
         }
-        
+
         .modern-button:active {
             transform: translateY(0);
         }
-        
+
         .stat-card {
             background: white;
             border-radius: var(--radius-xl);
@@ -114,12 +115,12 @@ def setup_global_styles():
             transition: all 0.3s ease;
             border: 1px solid var(--border-light);
         }
-        
+
         .stat-card:hover {
             transform: translateY(-4px);
             box-shadow: var(--shadow-xl);
         }
-        
+
         .icon-button {
             width: 48px;
             height: 48px;
@@ -131,11 +132,11 @@ def setup_global_styles():
             color: white;
             transition: all 0.3s ease;
         }
-        
+
         .icon-button:hover {
             transform: scale(1.1);
         }
-        
+
         .nav-link {
             color: var(--text-secondary);
             font-weight: 500;
@@ -143,23 +144,23 @@ def setup_global_styles():
             border-radius: var(--radius-md);
             transition: all 0.2s ease;
         }
-        
+
         .nav-link:hover {
             color: var(--primary);
             background: rgba(99, 102, 241, 0.1);
         }
-        
+
         .nav-link.active {
             color: var(--primary);
             background: rgba(99, 102, 241, 0.1);
         }
-        
+
         .data-table {
             border-radius: var(--radius-lg);
             overflow: hidden;
             box-shadow: var(--shadow-md);
         }
-        
+
         .input-field {
             border: 2px solid var(--border);
             border-radius: var(--radius-md);
@@ -167,13 +168,13 @@ def setup_global_styles():
             transition: all 0.2s ease;
             background: white;
         }
-        
+
         .input-field:focus {
             border-color: var(--primary);
             outline: none;
             box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
         }
-        
+
         .loading-spinner {
             border: 3px solid var(--border-light);
             border-top: 3px solid var(--primary);
@@ -182,16 +183,16 @@ def setup_global_styles():
             height: 40px;
             animation: spin 1s linear infinite;
         }
-        
+
         @keyframes spin {
             0% { transform: rotate(0deg); }
             100% { transform: rotate(360deg); }
         }
-        
+
         .fade-in {
             animation: fadeIn 0.5s ease-in;
         }
-        
+
         @keyframes fadeIn {
             from { opacity: 0; transform: translateY(10px); }
             to { opacity: 1; transform: translateY(0); }
@@ -218,7 +219,7 @@ def modern_navbar():
             z-index: 1000;
             height: 72px;
         }
-        
+
         .navbar-content {
             max-width: 1400px;
             margin: 0 auto;
@@ -228,7 +229,7 @@ def modern_navbar():
             align-items: center;
             justify-content: space-between;
         }
-        
+
         .navbar-brand {
             font-size: 1.5rem;
             font-weight: 700;
@@ -237,19 +238,19 @@ def modern_navbar():
             -webkit-text-fill-color: transparent;
             background-clip: text;
         }
-        
+
         .navbar-links {
             display: flex;
             gap: 0.5rem;
         }
-        
+
         .main-content {
             padding-top: 88px;
             min-height: 100vh;
         }
     </style>
     """)
-    
+
     with ui.row().classes("modern-navbar w-full"):
         with ui.row().classes("navbar-content w-full"):
             ui.label("EquityFlow").classes("navbar-brand")
@@ -279,7 +280,7 @@ def metric_card_modern(title: str, value: str, subtitle: str = None, icon: str =
         "info": "#0ea5e9"
     }
     card_color = colors.get(color, colors["primary"])
-    
+
     with ui.card().classes("stat-card w-full"):
         with ui.row().classes("items-center justify-between mb-4"):
             with ui.column():
@@ -313,10 +314,10 @@ def modern_table(df: pd.DataFrame):
 def welcome_page():
     """Modern welcome page"""
     setup_global_styles()
-    
+
     with ui.column().classes("w-full min-h-screen"):
         modern_navbar()
-        
+
         with ui.column().classes("main-content w-full"):
             hero_section(
                 "Professional Equity Analysis",
@@ -324,10 +325,10 @@ def welcome_page():
                 "Start Analysis",
                 lambda: ui.navigate.to("/dashboard")
             )
-            
+
             with ui.column().classes("w-full max-w-6xl mx-auto px-6 py-16"):
                 ui.label("Key Features").classes("text-3xl font-bold text-white text-center mb-12")
-                
+
                 with ui.grid(columns=3).classes("gap-6 w-full"):
                     feature_card(
                         "Smart Screening",
@@ -347,7 +348,7 @@ def welcome_page():
                         "assessment",
                         lambda: ui.navigate.to("/pipeline")
                     )
-            
+
             with ui.column().classes("w-full bg-white/10 backdrop-blur-lg py-16 mt-12"):
                 with ui.column().classes("w-full max-w-4xl mx-auto px-6 text-center"):
                     ui.label("Ready to transform your investment strategy?").classes("text-2xl font-semibold text-white mb-6")
@@ -357,10 +358,10 @@ def welcome_page():
 def home():
     """Modern dashboard"""
     setup_global_styles()
-    
+
     with ui.column().classes("w-full min-h-screen"):
         modern_navbar()
-        
+
         with ui.column().classes("main-content w-full p-6"):
             with ui.column().classes("w-full max-w-7xl mx-auto"):
                 # Header section
@@ -368,11 +369,11 @@ def home():
                     with ui.column():
                         ui.label("Dashboard").classes("text-3xl font-bold text-white")
                         ui.label("Welcome back! Here's your portfolio overview").classes("text-white/70")
-                    
+
                     with ui.row().classes("gap-3"):
                         ui.button("Upload CSV", on_click=lambda: ui.navigate.to("/symbols"), icon="upload_file").classes("modern-button")
                         ui.button("Run Analysis", on_click=run_analysis, icon="play_arrow").classes("modern-button")
-                
+
                 # Metrics grid
                 if PROCESS_DATA_FILE_PATH.exists():
                     try:
@@ -380,16 +381,18 @@ def home():
                         with ui.grid(columns=4).classes("gap-6 w-full mb-8"):
                             metric_card_modern("Total Stocks", str(len(df)), "In portfolio", "inventory_2", "primary")
                             if "Piotroski F1 Score" in df.columns:
+                                df["Piotroski F1 Score"] = pd.to_numeric(df["Piotroski F1 Score"], errors="coerce")
                                 high = len(df[df["Piotroski F1 Score"] >= F1_THRESHOLD])
                                 metric_card_modern("High Quality", str(high), f"F-Score ≥ {F1_THRESHOLD}", "star", "success")
                             if "sector" in df.columns:
                                 metric_card_modern("Sectors", str(df["sector"].nunique()), "Diversification", "business", "info")
                             if "market_capitalization" in df.columns:
+                                df["market_capitalization"] = pd.to_numeric(df["market_capitalization"], errors="coerce")
                                 total = df["market_capitalization"].sum() / 1e12
                                 metric_card_modern("Total Cap", f"₹{total:.1f}T", "Combined value", "account_balance", "warning")
                     except Exception:
                         pass
-                
+
                 # Quick actions
                 with ui.card().classes("glass-card rounded-2xl p-8 mb-8"):
                     ui.label("Quick Actions").classes("text-xl font-semibold text-gray-900 mb-6")
@@ -397,14 +400,14 @@ def home():
                         feature_card("View Results", "See detailed analysis results", "table_chart", lambda: ui.navigate.to("/results"))
                         feature_card("Manage Symbols", "Upload and manage stock symbols", "manage_accounts", lambda: ui.navigate.to("/symbols"))
                         feature_card("Pipeline Control", "Manage analysis pipeline", "settings", lambda: ui.navigate.to("/pipeline"))
-                
+
                 # Recent data preview
                 if PROCESS_DATA_FILE_PATH.exists():
                     with ui.card().classes("glass-card rounded-2xl p-8"):
                         with ui.row().classes("items-center justify-between mb-6"):
                             ui.label("Recent Analysis").classes("text-xl font-semibold text-gray-900")
                             ui.button("View All", on_click=lambda: ui.navigate.to("/results")).classes("nav-link")
-                        
+
                         try:
                             df = safe_read_excel(PROCESS_DATA_FILE_PATH)
                             if "Piotroski F1 Score" in df.columns:
@@ -434,10 +437,10 @@ def home():
 def results_page():
     """Modern results page"""
     setup_global_styles()
-    
+
     with ui.column().classes("w-full min-h-screen"):
         modern_navbar()
-        
+
         with ui.column().classes("main-content w-full p-6"):
             with ui.column().classes("w-full max-w-7xl mx-auto"):
                 # Header
@@ -445,7 +448,7 @@ def results_page():
                     with ui.column():
                         ui.label("Analysis Results").classes("text-3xl font-bold text-white")
                         ui.button("← Back to Dashboard", on_click=lambda: ui.navigate.to("/dashboard")).classes("nav-link mt-2")
-                
+
                 if not PROCESS_DATA_FILE_PATH.exists():
                     with ui.card().classes("glass-card rounded-2xl p-12 text-center"):
                         ui.icon("table_chart", size="4rem").classes("text-gray-300 mb-4")
@@ -453,10 +456,10 @@ def results_page():
                         ui.label("Run the analysis pipeline to generate results").classes("text-gray-500 mb-6")
                         ui.button("Start Analysis", on_click=lambda: ui.navigate.to("/dashboard"), icon="play_arrow").classes("modern-button")
                     return
-                
+
                 try:
                     df = safe_read_excel(PROCESS_DATA_FILE_PATH)
-                    
+
                     # Summary metrics
                     with ui.grid(columns=4).classes("gap-6 w-full mb-8"):
                         metric_card_modern("Total Stocks", str(len(df)), "In portfolio", "inventory_2", "primary")
@@ -468,7 +471,7 @@ def results_page():
                         if "market_capitalization" in df.columns:
                             total = df["market_capitalization"].sum() / 1e12
                             metric_card_modern("Total Cap", f"₹{total:.1f}T", "Combined value", "account_balance", "warning")
-                    
+
                     # Data table
                     with ui.card().classes("glass-card rounded-2xl p-8 mb-8"):
                         with ui.row().classes("items-center justify-between mb-6"):
@@ -476,7 +479,7 @@ def results_page():
                             with ui.row().classes("gap-3"):
                                 ui.button("Download CSV", on_click=lambda: _download_csv(df), icon="download").classes("modern-button")
                                 ui.button("Download Excel", on_click=lambda: _download_excel(df), icon="download").classes("modern-button")
-                        
+
                         cols = [c for c in ["symbol", "name", "sector", "market_capitalization", "Piotroski F1 Score"] if c in df.columns]
                         if cols:
                             display = df.reindex(columns=cols).head(50)
@@ -488,7 +491,7 @@ def results_page():
                                 ui.label(f"Showing 50 of {len(df)} stocks").classes("text-sm text-gray-500 mt-4")
                         else:
                             ui.label("No displayable columns").classes("text-gray-500")
-                
+
                 except Exception as e:
                     ui.label(f"Error loading data: {e}").classes("text-red-600")
 
@@ -496,10 +499,10 @@ def results_page():
 def pipeline_page():
     """Modern pipeline management page"""
     setup_global_styles()
-    
+
     with ui.column().classes("w-full min-h-screen"):
         modern_navbar()
-        
+
         with ui.column().classes("main-content w-full p-6"):
             with ui.column().classes("w-full max-w-7xl mx-auto"):
                 # Header
@@ -507,7 +510,7 @@ def pipeline_page():
                     with ui.column():
                         ui.label("Pipeline Management").classes("text-3xl font-bold text-white")
                         ui.button("← Back to Dashboard", on_click=lambda: ui.navigate.to("/dashboard")).classes("nav-link mt-2")
-                
+
                 # Pipeline controls
                 with ui.card().classes("glass-card rounded-2xl p-8 mb-8"):
                     ui.label("Pipeline Controls").classes("text-xl font-semibold text-gray-900 mb-6")
@@ -516,11 +519,11 @@ def pipeline_page():
                         for i, label in enumerate(["Step 0: Data", "Step 1: F1 Scores", "Step 2: Breakouts", "Step 3: Swings"]):
                             button_classes = "modern-button" if i == 0 else "nav-link"
                             ui.button(label, on_click=lambda s=i: _run_step(s), icon=f"looks_{i+1}").classes(button_classes)
-                
+
                 # Pipeline status
                 with ui.card().classes("glass-card rounded-2xl p-8"):
                     ui.label("Pipeline Status").classes("text-xl font-semibold text-gray-900 mb-6")
-                    log_path = LOGS_DIR / "equity_analysis.log"
+                    log_path = LOG_FILE_PATH
                     if log_path.exists():
                         try:
                             with open(log_path, encoding="utf-8") as f:
@@ -537,10 +540,10 @@ def pipeline_page():
 def symbols_page():
     """Modern symbols management page"""
     setup_global_styles()
-    
+
     with ui.column().classes("w-full min-h-screen"):
         modern_navbar()
-        
+
         with ui.column().classes("main-content w-full p-6"):
             with ui.column().classes("w-full max-w-7xl mx-auto"):
                 # Header
@@ -548,19 +551,19 @@ def symbols_page():
                     with ui.column():
                         ui.label("Symbol Management").classes("text-3xl font-bold text-white")
                         ui.label("Upload and manage your stock symbols").classes("text-white/70")
-                
+
                 # Upload section
                 with ui.card().classes("glass-card rounded-2xl p-8 mb-8"):
                     ui.label("Upload CSV File").classes("text-xl font-semibold text-gray-900 mb-6")
                     with ui.row().classes("gap-4"):
                         ui.button("Upload CSV", icon="upload_file", on_click=_open_upload_popup).classes("modern-button")
                         ui.button("Create Sample", icon="download", on_click=_create_sample).classes("nav-link")
-                    
+
                     with ui.card().classes("bg-gray-50 rounded-xl p-6 mt-6"):
                         ui.label("CSV Requirements:").classes("font-semibold text-gray-700 mb-3")
-                        ui.label("• Must contain a SYMBOL column").classes("text-sm text-gray-600")
-                        ui.label("• Stock symbols without .NS suffix (e.g., RELIANCE, TCS)").classes("text-sm text-gray-600")
-                
+                        ui.label("• Must contain a SYMBOL column (case-insensitive)").classes("text-sm text-gray-600")
+                        ui.label("• NSE symbols with or without .NS suffix (e.g., RELIANCE or RELIANCE.NS)").classes("text-sm text-gray-600")
+
                 # Current data
                 with ui.card().classes("glass-card rounded-2xl p-8 mb-8"):
                     ui.label("Current Stock Data").classes("text-xl font-semibold text-gray-900 mb-6")
@@ -573,7 +576,7 @@ def symbols_page():
                                     metric_card_modern("Sectors", str(df["sector"].nunique()), "", "business", "info")
                                 if "Piotroski F1 Score" in df.columns:
                                     metric_card_modern("Avg F-Score", f"{df['Piotroski F1 Score'].mean():.1f}", "", "star", "success")
-                            
+
                             display_cols = [c for c in ["symbol", "name", "sector", "market_capitalization", "Piotroski F1 Score"] if c in df.columns]
                             display_df = df[display_cols].head(10) if display_cols else df.head(10)
                             modern_table(display_df)
@@ -586,7 +589,7 @@ def symbols_page():
                             ui.icon("table_chart", size="3rem").classes("text-gray-300 mb-4")
                             ui.label("No Data Available").classes("text-xl font-semibold text-gray-600 mb-2")
                             ui.button("Go to Dashboard", on_click=lambda: ui.navigate.to("/dashboard"), icon="dashboard").classes("modern-button mt-4")
-                
+
                 # Actions
                 with ui.card().classes("glass-card rounded-2xl p-8"):
                     ui.label("Actions").classes("text-xl font-semibold text-gray-900 mb-6")
@@ -674,7 +677,8 @@ def _handle_popup_upload(event: UploadEventArguments, dialog):
             file_path.unlink(missing_ok=True)
             return
         df = safe_read_csv(file_path)
-        df["SYMBOL"] = df["SYMBOL"].astype(str).str.strip().str.upper()
+        df.columns = [str(c).strip().upper() for c in df.columns]
+        df["SYMBOL"] = df["SYMBOL"].fillna("").astype(str).map(normalize_stock_symbol)
         df = df[df["SYMBOL"].str.len() > 0]
         valid = [s for s in df["SYMBOL"].tolist() if validate_stock_symbol(s)]
         if not valid:

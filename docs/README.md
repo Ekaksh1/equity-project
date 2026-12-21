@@ -10,7 +10,7 @@ An equity screening and analysis tool that combines a weighted Piotroski F-Score
 - **Frontend**: NiceGUI
 - **Data Source**: Yahoo Finance (`yfinance`)
 - **Data Processing**: `pandas`, `openpyxl`
-- **Package Management**: `uv` or `pip`
+- **Package Management**: `pip`
 
 ## Source Code Structure
 

@@ -31,17 +31,9 @@ def main():
     parser.add_argument("--version", action="version", version="Equity Analysis v2.0")
     args = parser.parse_args()
 
-    from src.config import LOGS_DIR
+    from src.config import setup_logging
 
-    LOGS_DIR.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(
-        level=logging.DEBUG if args.debug else logging.INFO,
-        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-        handlers=[
-            logging.StreamHandler(),
-            logging.FileHandler(LOGS_DIR / "equity_analysis.log", encoding="utf-8"),
-        ],
-    )
+    setup_logging(logging.DEBUG if args.debug else logging.INFO)
 
     ok, missing = validate_project_structure()
     if not ok:

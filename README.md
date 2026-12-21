@@ -15,10 +15,7 @@ An equity screening and analysis application combining fundamental analysis (wei
 .venv\Scripts\Activate.ps1  # Windows PowerShell
 source .venv/bin/activate   # macOS/Linux
 
-# Install dependencies (uv recommended)
-uv sync
-
-# Or with pip
+# Install dependencies
 pip install -r requirements.txt
 ```
 

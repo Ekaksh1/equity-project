@@ -22,10 +22,6 @@ source .venv/bin/activate
 ### 2. Install Dependencies
 
 ```bash
-# Using uv (recommended)
-uv sync
-
-# Or using pip
 pip install -r requirements.txt
 ```
 

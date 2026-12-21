@@ -35,10 +35,6 @@ temp/
 *.csv
 !sample_stocks.csv
 
-# Lock files
-uv.lock
-uv-*.lock
-
 # OS
 .DS_Store
 Thumbs.db

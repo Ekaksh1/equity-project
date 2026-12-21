@@ -9,6 +9,7 @@ FILE_DIR: Path = (PROJECT_ROOT / os.getenv("TEMP_DIR", "temp")).absolute()
 DATA_DIR: Path = (PROJECT_ROOT / os.getenv("DATA_DIR", "data")).absolute()
 LOGS_DIR: Path = (PROJECT_ROOT / "logs").absolute()
 PROCESS_DATA_FILE_PATH: Path = (DATA_DIR / "processed_data.xlsx").absolute()
+LOG_FILE_PATH: Path = (LOGS_DIR / "equity_analysis.log").absolute()
 
 F1_THRESHOLD: float = 30.0
 PIOTROSKI_F1_SCORE_COLUMN: str = "Piotroski F1 Score"
@@ -74,15 +75,35 @@ def get_latest_financial_year(date: Optional[datetime] = None) -> int:
 LATEST_FINANCIAL_YEAR: int = get_latest_financial_year()
 
 
+def setup_logging(level: int = logging.INFO) -> None:
+    init_project_dirs()
+    root_logger = logging.getLogger()
+    root_logger.setLevel(level)
+    formatter = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+
+    has_stream = any(
+        isinstance(h, logging.StreamHandler) and not isinstance(h, logging.FileHandler)
+        for h in root_logger.handlers
+    )
+    if not has_stream:
+        stream_handler = logging.StreamHandler()
+        stream_handler.setFormatter(formatter)
+        root_logger.addHandler(stream_handler)
+
+    target_log = str(LOG_FILE_PATH.resolve())
+    has_file = any(
+        isinstance(h, logging.FileHandler) and str(Path(h.baseFilename).resolve()) == target_log
+        for h in root_logger.handlers
+    )
+    if not has_file:
+        file_handler = logging.FileHandler(LOG_FILE_PATH, encoding="utf-8")
+        file_handler.setFormatter(formatter)
+        root_logger.addHandler(file_handler)
+
+
 def get_logger(name: Optional[str] = None) -> logging.Logger:
-    logger = logging.getLogger(name or __name__)
-    if not logger.handlers:
-        logger.setLevel(logging.INFO)
-        handler = logging.StreamHandler()
-        handler.setFormatter(logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s"))
-        logger.addHandler(handler)
-        logger.propagate = False
-    return logger
+    setup_logging()
+    return logging.getLogger(name or __name__)
 
 
 init_project_dirs()
