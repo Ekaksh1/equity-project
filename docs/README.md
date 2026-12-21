@@ -18,6 +18,7 @@ An equity screening and analysis tool that combines a weighted Piotroski F-Score
 src/
 ├── config.py    # Paths, constants, uploaded-file state, logging
 ├── models.py    # EquityTicker and FundamentalAnalysis
+├── database.py  # SQLite storage (not used by the pipeline yet)
 ├── pipeline.py  # 4-step pipeline: gather, F1 scores, breakouts, swings
 ├── utils.py     # File I/O, validation, and API rate limiting
 └── ui.py        # NiceGUI pages and UI helpers

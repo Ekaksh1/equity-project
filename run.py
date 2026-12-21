@@ -8,13 +8,14 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+PROJECT_ROOT = Path(__file__).resolve().parent
 STEP_NAMES = {0: "Step0", 1: "Step1", 2: "Step2", 3: "Step3"}
 
 
 def validate_project_structure() -> tuple[bool, list[str]]:
     missing = []
     for d in ["src", "src/config.py", "src/models.py", "src/pipeline.py", "src/ui.py"]:
-        if not Path(d).exists():
+        if not (PROJECT_ROOT / d).exists():
             missing.append(f"Missing: {d}")
     return len(missing) == 0, missing
 
@@ -59,7 +60,7 @@ def main():
     elif args.mode == "test":
         import unittest
         loader = unittest.TestLoader()
-        suite = loader.discover("tests")
+        suite = loader.discover(str(PROJECT_ROOT / "tests"), top_level_dir=str(PROJECT_ROOT))
         runner = unittest.TextTestRunner(verbosity=2)
         result = runner.run(suite)
         sys.exit(0 if result.wasSuccessful() else 1)

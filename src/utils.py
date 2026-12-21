@@ -1,5 +1,4 @@
 import gc
-import os
 import re
 import threading
 import time
@@ -116,17 +115,23 @@ def validate_csv_structure(file_path: Union[str, Path], required_columns: Option
     return result
 
 
-def cleanup_temp_directory(temp_dir: Union[str, Path], max_age_hours: int = 24) -> None:
-    temp_path = Path(temp_dir)
-    if not temp_path.exists():
-        return
-    now = time.time()
-    for entry in os.scandir(temp_path):
+def cleanup_old_uploads(temp_dir: Union[str, Path], max_age_hours: float = 24) -> int:
+    """Delete uploaded symbol CSVs older than ``max_age_hours``.
+
+    The newest upload is always kept because the app falls back to it when no file
+    has been uploaded in the current session. Returns the number of files deleted.
+    """
+    uploads = sorted(Path(temp_dir).glob("symbols_*.csv"), key=lambda p: p.stat().st_mtime)
+    cutoff = time.time() - max_age_hours * 3600
+    deleted = 0
+    for path in uploads[:-1]:
         try:
-            if entry.is_file() and (now - entry.stat().st_mtime) > max_age_hours * 3600:
-                Path(entry.path).unlink()
-        except Exception:
-            pass
+            if path.stat().st_mtime < cutoff:
+                path.unlink()
+                deleted += 1
+        except OSError as e:
+            logger.warning(f"Could not delete old upload {path.name}: {e}")
+    return deleted
 
 
 @contextmanager

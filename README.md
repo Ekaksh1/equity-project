@@ -47,12 +47,14 @@ equity-project/
 ├── src/
 │   ├── config.py       # Paths, thresholds, and logging setup
 │   ├── models.py       # EquityTicker and FundamentalAnalysis
+│   ├── database.py     # SQLite storage (not used by the pipeline yet)
 │   ├── pipeline.py     # 4-step analysis pipeline (gather, F1, breakouts, swings)
 │   ├── utils.py        # CSV/Excel I/O, validation, and rate limiting
 │   └── ui.py           # NiceGUI pages and components
 ├── tests/              # Unit tests
 ├── data/               # Processed Excel outputs
 ├── logs/               # Application logs
+├── temp/               # Uploaded CSVs and cached price history
 ├── docs/               # Documentation
 ├── scripts/run.bat     # Windows launcher script
 ├── sample_stocks.csv   # Sample input CSV
