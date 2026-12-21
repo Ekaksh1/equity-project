@@ -6,14 +6,37 @@ pandas 3.0.5, Python 3.13), live Yahoo data and outside sources (listed at the e
 - **Evidence tags:** `[reproduced]` seen by running the code, `[code]` read in the source,
   `[research]` from an outside source, `[idea]` a judgement call.
 - **Size:** S = one small change, M = several files, L = a project of its own.
-- Work top to bottom. P0 makes results correct, P1 makes them dependable, P2 shows whether
-  the strategy works, P3 improves the UI, P4 is housekeeping.
+- **Order:** follow the roadmap below. The P0-P4 sections hold the details of each task.
 
-## Start here
+## Roadmap: make it worth using every day
 
-1. P1.1 Git remote, because the only copy of the history is in this folder.
-2. P0.4 and P0.5 Missing data and banks still pull F-Scores down.
-3. P0.6 Old breakout and swing results stay after an empty scan.
+Goal: the app opens on a short list of what changed today and why each stock is on it.
+
+**Do first**
+- [ ] P1.1 Git remote, because the only copy of the history is in this folder.
+
+**Stage 1: pleasant to use**
+- [ ] P1.3 Run in the background with progress, so the app no longer freezes.
+- [ ] P3.1 and P3.3 Results page with breakouts, search, filters and sorting.
+- [ ] P3.2 and P3.5 Click a stock to see its nine signals, key figures and price chart.
+- [ ] P3.11 Fix the button icons.
+
+**Before stage 2**
+- [ ] P0.6 Clear old breakout and swing results.
+- [ ] P0.7 Accept valid symbols such as `M&M`.
+- [ ] P0.8 Use only completed trading days, or the daily run can compare part-day volume.
+
+**Stage 2: worth opening every day**
+- [ ] P1.4 Save every run. Start here, because "What changed" and the track record need history.
+- [ ] P1.2, P1.5 and P1.6 Retries, weekly reuse of financials, and batched price downloads.
+- [ ] P3.12 Built-in stock lists.
+- [ ] P1.9 Automatic run after the market closes.
+- [ ] P3.13 "What changed" home page.
+
+**Stage 3: something to trust**
+- [ ] P3.14 Watchlist with notes.
+- [ ] P2.5 Track record of each breakout against the Nifty 50.
+- [ ] P2.4 Honest backtest of the breakout rule.
 
 ## P0: Wrong results or broken features
 
@@ -26,20 +49,12 @@ pandas 3.0.5, Python 3.13), live Yahoo data and outside sources (listed at the e
 - [x] **P0.3 Stop saving failed downloads as good data** (2026-12-21): failed symbols are not saved, are retried on
   the next run, and are listed with reasons in the UI and log. Old blank rows are fetched again.
 
-- [ ] **P0.4 Separate "could not score" from "scored badly" (M)** `[code]`
-  - Problem: errors set `f_score = 0.0`, and missing rows count as failed tests. TCS and INFY have
-    no `Long Term Debt` row, and a debt-free company loses the leverage point `[reproduced]`.
-  - Do: give each of the 9 signals pass / fail / unknown. Store the count of known signals and use
-    `None` for a failed calculation. Decide how to treat "no debt in both years" and document it.
-  - Done when: each stock shows its 9 signals, and incomplete scores are marked.
+- [x] **P0.4 Separate "could not score" from "scored badly"** (2026-12-21): each signal is pass, fail or
+  unknown, and the score uses known signals only. Fewer than 7 known gives no score. Reported zero debt
+  in both years passes; a missing debt row falls back to debt plus leases, then to unknown.
 
-- [ ] **P0.5 Do not score banks and insurers with this formula (M)** `[reproduced]` `[research]`
-  - Problem: HDFCBANK and ICICIBANK have no current assets, current liabilities or cost of revenue,
-    so 3 or more signals can never pass. One screening guide says the score does not suit banks and
-    insurers [2].
-  - Do: detect `sector == "Financial Services"` and show "not applicable". Later, consider a
-    separate bank score (return on assets, capital, bad loans); the search found no standard one.
-  - Done when: banks are neither ranked against nor filtered with other companies.
+- [x] **P0.5 Do not score banks, insurers and lenders with this formula** (2026-12-21): excluded by industry, because
+  exchanges and asset managers report normal statements. Breakouts are still scanned for them, on price alone.
 
 - [ ] **P0.6 Clear old breakout and swing results (S)** `[reproduced]`
   - Problem: if no stock passes the F-Score cutoff, `scan_breakouts` returns early and yesterday's
@@ -81,6 +96,7 @@ pandas 3.0.5, Python 3.13), live Yahoo data and outside sources (listed at the e
     - [ ] Add a `runs` table (start time, settings, status, failures) and link results to it.
     - [ ] Keep one row per symbol per run. Today each run overwrites the last, so there is no history.
     - [ ] Give swings a unique key, since `append_swings` duplicates rows when run twice.
+    - [ ] Add columns for the F-Score status and the nine signals.
     - [ ] Call `init_schema()` at startup and store a schema version.
     - [ ] Switch the pipeline and UI over, and import the existing workbook once.
     - [ ] Keep Excel for downloads only.
@@ -90,12 +106,20 @@ pandas 3.0.5, Python 3.13), live Yahoo data and outside sources (listed at the e
     dated on-disk cache, refreshed about weekly.
 
 - [ ] **P1.6 Download prices in batches (M)** `[code]`
+  - Five stocks took about 20 seconds, so 500 could take over 30 minutes at the same rate.
   - Use `yf.download` with a list of symbols instead of one request each. Measure time and failures
     on about 200 symbols before adding any threads.
 
 - [ ] **P1.7 Alert when Yahoo changes its data (S)** `[idea]`
   - P0.2 went unnoticed because nothing checked the format. Add a separate live check, outside the
     normal tests, that the expected rows exist for one IT stock, one manufacturer and one bank.
+
+- [ ] **P1.9 Run automatically after the market closes (M, after P1.2 and P1.4)** `[idea]`
+  - Do: use Windows Task Scheduler to run the CLI on trading days, a while after the 15:30 IST close.
+    It works only while the PC is on, so also catch up at the next start if a run was missed. Skip NSE
+    holidays, and never overlap with a run started from the UI.
+  - Done when: a scheduled run updates the results without the dashboard open, and a failed run is
+    shown on the home page.
 
 - [ ] **P1.8 Validate settings (S)** `[code]`
   - A bad `F1_MCAP_THRESHOLD` value crashes at import. Expose the market-cap cutoff, F-Score cutoff,
@@ -120,6 +144,10 @@ pandas 3.0.5, Python 3.13), live Yahoo data and outside sources (listed at the e
 - [ ] **P2.3 Review the cutoffs (S)** `[code]`
   - A cutoff of 30 is about 3 points out of 9, while a 2009 Indian study defined strong as 7-9.
     Re-check the cutoff after P0.2, P0.4 and P2.1, because all three change the scores.
+
+- [ ] **P2.7 Add a separate score for banks and lenders (L)** `[idea]`
+  - They have no quality check today. Candidates: return on assets, capital ratio and bad loans, but
+    Yahoo does not provide the last two, so this needs another data source.
 
 - [ ] **P2.4 Backtest the breakout rule honestly (L)** `[research]`
   - A 2026 paper tested 74 simple rules on Indian indices. On Nifty Bank, the best rule's
@@ -150,8 +178,8 @@ pandas 3.0.5, Python 3.13), live Yahoo data and outside sources (listed at the e
 
 - [ ] **P3.1 Show what the pipeline finds (M)**: add price, P/E, breakout flag and date, and swing
   levels to `/results`, which now shows 5 columns and 50 rows.
-- [ ] **P3.2 Explain each score (M, after P0.4)**: open a stock to see its 9 signals and the numbers
-  behind them, plus its fundamentals.
+- [ ] **P3.2 Explain each score (M)**: the 9 signals are in the workbook and downloads. Open a stock to
+  see them on screen with the numbers behind them, plus its fundamentals.
 - [ ] **P3.3 Search, filter and sort (M)**: symbol or name, sector, breakouts only, score range.
 - [ ] **P3.4 Show failures and data age (S, after P0.3)**: failed symbols with reasons, a "retry failed"
   button, and a "last updated" time. Page errors on `/dashboard` are now hidden by `except: pass`.
@@ -167,6 +195,14 @@ pandas 3.0.5, Python 3.13), live Yahoo data and outside sources (listed at the e
   highlight, mobile menu. Remove claims such as "AI-powered", which the app does not do.
 - [ ] **P3.11 Fix button icons (S)** `[reproduced]`: the global `* { font-family: 'Inter' }` rule in
   `setup_global_styles` overrides the icon font, so names like `upload_file` show as text over the buttons.
+- [ ] **P3.12 Built-in stock lists (M, after P0.7 and P1.6)** `[idea]`: choose Nifty 50 or Nifty 500
+  instead of uploading a CSV. Runs on 5 and 8 stocks found no breakouts, so a wider list matters.
+  Decide where the lists come from, show their date, and make them easy to refresh as members change.
+- [ ] **P3.13 "What changed" home page (M, after P1.4)** `[idea]`: compare the last two runs and show new
+  and ended breakouts, score changes with the signals behind them, and failed downloads. Say so
+  clearly when nothing changed. This replaces the welcome page as the first screen.
+- [ ] **P3.14 Watchlist with notes (M, after P1.4)** `[idea]`: star a stock, write why, and see watched
+  stocks first on the home page. Clearing results must never delete the watchlist.
 - [ ] **P3.10 Small fixes (S)**: replace `HDFC` in the sample list, since it merged into HDFCBANK in
   2023. Build Excel downloads in memory instead of writing to the launch folder.
 
@@ -188,6 +224,7 @@ pandas 3.0.5, Python 3.13), live Yahoo data and outside sources (listed at the e
 
 ## Not now
 
+- A full visual redesign: do the small clean-ups in P3.9 only, after stages 1 and 2.
 - User accounts, cloud hosting or a mobile app: settle P2.6 first.
 - Machine-learning predictions: P2.4 must first show there is something to improve.
 - Automatic trading: nothing here has been shown to make money.

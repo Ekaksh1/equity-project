@@ -14,6 +14,11 @@ LOG_FILE_PATH: Path = (LOGS_DIR / "equity_analysis.log").absolute()
 F1_THRESHOLD: float = 30.0
 PIOTROSKI_F1_SCORE_COLUMN: str = "Piotroski F1 Score"
 PIOTROSKI_F1_SCORE_DATE_COLUMN: str = "Piotroski F1 Score Date"
+F_SCORE_STATUS_COLUMN: str = "F-Score Status"
+F_SCORE_SIGNAL_COLUMN_TEMPLATE: str = "Signal: {signal}"
+F_SCORE_NOT_APPLICABLE: str = "Not applicable (bank, insurer or lender)"
+# With fewer known signals than this (out of 9), no F-Score is given.
+F_SCORE_MIN_KNOWN_SIGNALS: int = 7
 BREAKOUT_TYPE_COLUMN_TEMPLATE: str = "{breakout_type}"
 BREAKOUT_DATE_COLUMN_TEMPLATE: str = "{breakout_type} Date"
 BREAKOUT_TYPE_COLUMN: str = "breakout_type"

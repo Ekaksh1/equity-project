@@ -7,6 +7,7 @@ from nicegui.events import UploadEventArguments
 
 from src.config import (
     F1_THRESHOLD,
+    F_SCORE_STATUS_COLUMN,
     FILE_DIR,
     LOG_FILE_PATH,
     PROCESS_DATA_FILE_PATH,
@@ -306,6 +307,7 @@ def feature_card(title: str, description: str, icon: str, action=None):
 def modern_table(df: pd.DataFrame):
     """Create a modern data table"""
     with ui.card().classes("data-table w-full overflow-hidden"):
+        df = df.astype(object).where(df.notna(), "N/A")
         ui.table.from_pandas(df).classes("w-full").props("flat bordered")
 
 
@@ -411,7 +413,7 @@ def home():
                         try:
                             df = safe_read_excel(PROCESS_DATA_FILE_PATH)
                             if "Piotroski F1 Score" in df.columns:
-                                top = df.nlargest(5, "Piotroski F1 Score")[["symbol", "name", "Piotroski F1 Score", "sector"]]
+                                top = df.dropna(subset=["Piotroski F1 Score"]).nlargest(5, "Piotroski F1 Score")[["symbol", "name", "Piotroski F1 Score", "sector"]]
                                 for _, stock in top.iterrows():
                                     with ui.row().classes("items-center justify-between p-4 border-b border-gray-100 last:border-b-0 hover:bg-gray-50"):
                                         with ui.row().classes("items-center gap-4"):
@@ -480,7 +482,7 @@ def results_page():
                                 ui.button("Download CSV", on_click=lambda: _download_csv(df), icon="download").classes("modern-button")
                                 ui.button("Download Excel", on_click=lambda: _download_excel(df), icon="download").classes("modern-button")
 
-                        cols = [c for c in ["symbol", "name", "sector", "market_capitalization", "Piotroski F1 Score"] if c in df.columns]
+                        cols = [c for c in ["symbol", "name", "sector", "market_capitalization", "Piotroski F1 Score", F_SCORE_STATUS_COLUMN] if c in df.columns]
                         if cols:
                             display = df.reindex(columns=cols).head(50)
                             if "market_capitalization" in display.columns:
@@ -575,9 +577,10 @@ def symbols_page():
                                 if "sector" in df.columns:
                                     metric_card_modern("Sectors", str(df["sector"].nunique()), "", "business", "info")
                                 if "Piotroski F1 Score" in df.columns:
-                                    metric_card_modern("Avg F-Score", f"{df['Piotroski F1 Score'].mean():.1f}", "", "star", "success")
+                                    average = df["Piotroski F1 Score"].mean()
+                                    metric_card_modern("Avg F-Score", "N/A" if pd.isna(average) else f"{average:.1f}", "", "star", "success")
 
-                            display_cols = [c for c in ["symbol", "name", "sector", "market_capitalization", "Piotroski F1 Score"] if c in df.columns]
+                            display_cols = [c for c in ["symbol", "name", "sector", "market_capitalization", "Piotroski F1 Score", F_SCORE_STATUS_COLUMN] if c in df.columns]
                             display_df = df[display_cols].head(10) if display_cols else df.head(10)
                             modern_table(display_df)
                             if len(df) > 10:

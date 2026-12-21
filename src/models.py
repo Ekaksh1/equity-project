@@ -6,7 +6,7 @@ from typing import Any, Optional
 import pandas as pd
 import yfinance as yf
 
-from src.config import FILE_DIR, get_logger
+from src.config import F_SCORE_MIN_KNOWN_SIGNALS, FILE_DIR, get_logger
 from src.utils import api_rate_limiter, validate_stock_symbol
 
 logger = get_logger(__name__)
@@ -14,15 +14,33 @@ logger = get_logger(__name__)
 OHLCV_CACHE_TTL_SECONDS: int = 86400
 # Yahoo has used both names for the revenue row, so accept either.
 REVENUE_ROWS: tuple[str, ...] = ("Total Revenue", "Operating Revenue")
+# A missing "Long Term Debt" row does not mean debt-free: Yahoo omits it even for
+# large borrowers, so fall back to the row that combines debt and leases.
+LONG_TERM_DEBT_ROWS: tuple[str, ...] = ("Long Term Debt", "Long Term Debt And Capital Lease Obligation")
+
+# The nine Piotroski signals: name -> (group, weight). Weights add up to 100.
+SIGNALS: dict[str, tuple[str, float]] = {
+    "Positive ROA": ("profitability", 12.5),
+    "Rising ROA": ("profitability", 12.5),
+    "Positive cash flow": ("profitability", 12.5),
+    "Cash flow above profit": ("profitability", 12.5),
+    "Lower debt ratio": ("leverage", 10.0),
+    "Higher current ratio": ("leverage", 10.0),
+    "No new shares": ("leverage", 10.0),
+    "Higher gross margin": ("efficiency", 10.0),
+    "Higher asset turnover": ("efficiency", 10.0),
+}
+
+# Lenders and insurers have no current ratio or gross margin, and debt is their raw
+# material. Other financial companies (exchanges, asset managers) report normally.
+NON_APPLICABLE_INDUSTRIES: tuple[str, ...] = ("Banks", "Insurance", "Credit Services", "Mortgage Finance")
 
 
-def _to_number(val: Any, default: float = 0.0) -> float:
-    if val is None or pd.isna(val):
-        return default
-    try:
-        return float(val)
-    except (TypeError, ValueError):
-        return default
+def f_score_applies(sector: Any, industry: Any) -> bool:
+    """Return False for banks, insurers and lenders, which the F-Score does not suit."""
+    if isinstance(industry, str) and industry.strip():
+        return not industry.startswith(NON_APPLICABLE_INDUSTRIES)
+    return sector != "Financial Services"
 
 
 class EquityTicker:
@@ -145,6 +163,8 @@ class FundamentalAnalysis:
         self.financial_data = financial_data
         self.score_breakdown: dict[str, float] = {}
         self.f_score: Optional[float] = None
+        self.signals: dict[str, Optional[bool]] = dict.fromkeys(SIGNALS)  # None = unknown
+        self.status: str = "Could not score: no financial data"
         if self.financial_data is None:
             self.financial_data = self._fetch_financial_data(symbol)
         self._calculate_f_score()
@@ -170,25 +190,34 @@ class FundamentalAnalysis:
             raise
 
     def _calculate_f_score(self) -> None:
+        """Score the known signals only, so missing data neither helps nor hurts.
+
+        The score is the weight of passed signals as a share of the weight of known
+        ones (0-100). It stays None when too few signals are known.
+        """
+        if not self.financial_data:
+            return
         try:
-            if not self.financial_data:
-                self.f_score = 0.0
-                return
-            profitability = self._calc_profitability()
-            leverage = self._calc_leverage()
-            efficiency = self._calc_efficiency()
-            # Max raw scores: profitability=4 (50%), leverage=3 (30%), efficiency=2 (20%)
-            weighted = (profitability / 4.0) * 50.0 + (leverage / 3.0) * 30.0 + (efficiency / 2.0) * 20.0
-            self.f_score = round(min(100.0, max(0.0, weighted)), 2)
-            self.score_breakdown = {
-                "profitability": profitability,
-                "leverage": leverage,
-                "efficiency": efficiency,
-                "weighted_total": self.f_score,
-            }
+            self.signals = self._calc_signals()
         except Exception as e:
             logger.error(f"Error calculating F-score for {self.symbol}: {e}")
-            self.f_score = 0.0
+            self.status = f"Could not score: {e}"
+            return
+
+        known = [name for name, result in self.signals.items() if result is not None]
+        passed = [name for name in known if self.signals[name]]
+        self.score_breakdown = dict.fromkeys(("profitability", "leverage", "efficiency"), 0)
+        for name in passed:
+            self.score_breakdown[SIGNALS[name][0]] += 1
+        if len(known) < F_SCORE_MIN_KNOWN_SIGNALS:
+            self.status = f"Could not score: only {len(known)} of {len(SIGNALS)} signals known"
+            return
+
+        known_weight = sum(SIGNALS[name][1] for name in known)
+        self.f_score = round(100 * sum(SIGNALS[name][1] for name in passed) / known_weight, 2)
+        self.score_breakdown["weighted_total"] = self.f_score
+        unknown = len(SIGNALS) - len(known)
+        self.status = f"{len(passed)} of {len(known)} passed" + (f", {unknown} unknown" if unknown else "")
 
     @staticmethod
     def _match_period_column(df: pd.DataFrame, ref_col: Any, position: int) -> Any:
@@ -226,130 +255,76 @@ class FundamentalAnalysis:
                 return name
         return None
 
-    def _calc_profitability(self) -> float:
-        score = 0.0
-        try:
-            financials = self.financial_data.get("financials")
-            cash_flow = self.financial_data.get("cash_flow")
-            balance_sheet = self.financial_data.get("balance_sheet")
-            if financials is None or cash_flow is None or balance_sheet is None:
-                return score
-            if financials.empty or balance_sheet.empty:
-                return score
+    @classmethod
+    def _two_years(cls, df: pd.DataFrame, names: tuple[str, ...], columns: list[Any]) -> tuple[Optional[float], ...]:
+        """Return this year's and last year's value, or (None, None) unless both are known."""
+        if None in columns or columns[0] == columns[1]:
+            return None, None
+        row = cls._find_row(df, names, columns)
+        return (None, None) if row is None else tuple(float(df.loc[row, col]) for col in columns)
 
-            fin_recent = financials.columns[0]
-            bs_recent = self._match_period_column(balance_sheet, fin_recent, 0)
-            net_income = _to_number(financials[fin_recent].get("Net Income"))
+    @staticmethod
+    def _one_year(df: pd.DataFrame, name: str, column: Any) -> Optional[float]:
+        if column is None or name not in df.index or pd.isna(df.loc[name, column]):
+            return None
+        return float(df.loc[name, column])
 
-            if bs_recent is not None:
-                total_assets = _to_number(balance_sheet[bs_recent].get("Total Assets"))
-                if total_assets > 0:
-                    roa = net_income / total_assets
-                    if roa > 0:
-                        score += 1
-                    if financials.columns.size >= 2 and balance_sheet.columns.size >= 2:
-                        fin_prev = financials.columns[1]
-                        bs_prev = self._match_period_column(balance_sheet, fin_prev, 1)
-                        if bs_prev is not None and bs_prev != bs_recent:
-                            prev_net_income = _to_number(financials[fin_prev].get("Net Income"))
-                            prev_total_assets = _to_number(balance_sheet[bs_prev].get("Total Assets"))
-                            if prev_total_assets > 0 and roa > (prev_net_income / prev_total_assets):
-                                score += 1
+    def _calc_signals(self) -> dict[str, Optional[bool]]:
+        """Work out each signal as True (pass), False (fail) or None (data missing)."""
 
-            if not cash_flow.empty:
-                cf_recent = self._match_period_column(cash_flow, fin_recent, 0)
-                if cf_recent is not None:
-                    operating_cf = _to_number(cash_flow[cf_recent].get("Operating Cash Flow"))
-                    if operating_cf > 0:
-                        score += 1
-                        if operating_cf > net_income:
-                            score += 1
-        except Exception as e:
-            logger.error(f"Error calculating profitability score for {self.symbol}: {e}")
-        return score
+        def ratio(top: Optional[float], bottom: Optional[float]) -> Optional[float]:
+            return None if top is None or bottom is None or bottom <= 0 else top / bottom
 
-    def _calc_leverage(self) -> float:
-        score = 0.0
-        try:
-            balance_sheet = self.financial_data.get("balance_sheet")
-            if balance_sheet is None or balance_sheet.empty or balance_sheet.columns.size < 2:
-                return score
-            recent_balance = balance_sheet[balance_sheet.columns[0]]
-            prev_balance = balance_sheet[balance_sheet.columns[1]]
+        def above(left: Optional[float], right: Optional[float]) -> Optional[bool]:
+            return None if left is None or right is None else left > right
 
-            recent_lt_debt = _to_number(recent_balance.get("Long Term Debt"))
-            prev_lt_debt = _to_number(prev_balance.get("Long Term Debt"))
-            recent_assets = _to_number(recent_balance.get("Total Assets"))
-            prev_assets = _to_number(prev_balance.get("Total Assets"))
-            if recent_assets > 0 and prev_assets > 0:
-                if (recent_lt_debt / recent_assets) < (prev_lt_debt / prev_assets):
-                    score += 1
+        fin, bs, cf = (self.financial_data.get(k) for k in ("financials", "balance_sheet", "cash_flow"))
+        fin, bs, cf = (df if df is not None else pd.DataFrame() for df in (fin, bs, cf))
+        if fin.empty:
+            return dict.fromkeys(SIGNALS)
 
-            recent_ca = _to_number(recent_balance.get("Current Assets"))
-            recent_cl = _to_number(recent_balance.get("Current Liabilities"))
-            prev_ca = _to_number(prev_balance.get("Current Assets"))
-            prev_cl = _to_number(prev_balance.get("Current Liabilities"))
-            recent_cr = (recent_ca / recent_cl) if recent_cl > 0 else 0.0
-            prev_cr = (prev_ca / prev_cl) if prev_cl > 0 else 0.0
-            if recent_cr > prev_cr:
-                score += 1
+        fin_cols = [fin.columns[0], fin.columns[1] if fin.columns.size > 1 else None]
+        bs_cols = [None if col is None else self._match_period_column(bs, col, i) for i, col in enumerate(fin_cols)]
+        cf_col = self._match_period_column(cf, fin_cols[0], 0)
 
-            recent_shares = recent_balance.get("Ordinary Shares Number")
-            prev_shares = prev_balance.get("Ordinary Shares Number")
-            if recent_shares is not None and prev_shares is not None and not pd.isna(recent_shares) and not pd.isna(prev_shares):
-                if float(recent_shares) <= float(prev_shares):
-                    score += 1
-        except Exception as e:
-            logger.error(f"Error calculating leverage score for {self.symbol}: {e}")
-        return score
+        net_income = self._one_year(fin, "Net Income", fin_cols[0])
+        cash = self._one_year(cf, "Operating Cash Flow", cf_col)
+        roa = ratio(net_income, self._one_year(bs, "Total Assets", bs_cols[0]))
 
-    def _calc_efficiency(self) -> float:
-        score = 0.0
-        try:
-            financials = self.financial_data.get("financials")
-            balance_sheet = self.financial_data.get("balance_sheet")
-            if (
-                financials is None
-                or balance_sheet is None
-                or financials.empty
-                or balance_sheet.empty
-                or financials.columns.size < 2
-                or balance_sheet.columns.size < 2
-            ):
-                return score
-            fin_recent = financials.columns[0]
-            fin_prev = financials.columns[1]
-            bs_recent = self._match_period_column(balance_sheet, fin_recent, 0)
-            bs_prev = self._match_period_column(balance_sheet, fin_prev, 1)
-            if bs_recent is None or bs_prev is None or bs_recent == bs_prev:
-                return score
+        assets, assets_prev = self._two_years(bs, ("Total Assets",), bs_cols)
+        income, income_prev = self._two_years(fin, ("Net Income",), fin_cols)
+        debt, debt_prev = self._two_years(bs, LONG_TERM_DEBT_ROWS, bs_cols)
+        current, current_prev = self._two_years(bs, ("Current Assets",), bs_cols)
+        dues, dues_prev = self._two_years(bs, ("Current Liabilities",), bs_cols)
+        shares, shares_prev = self._two_years(bs, ("Ordinary Shares Number",), bs_cols)
+        cost, cost_prev = self._two_years(fin, ("Cost Of Revenue",), fin_cols)
+        revenue, revenue_prev = self._two_years(fin, REVENUE_ROWS, fin_cols)
+        if revenue is None:
+            logger.warning(f"No revenue row for {self.symbol}; efficiency cannot be scored")
 
-            revenue_row = self._find_row(financials, REVENUE_ROWS, [fin_recent, fin_prev])
-            if revenue_row is None:
-                logger.warning(f"No revenue row for {self.symbol}; efficiency cannot be scored")
-                return score
-            recent_revenue = _to_number(financials[fin_recent].get(revenue_row))
-            recent_cogs = _to_number(financials[fin_recent].get("Cost Of Revenue"))
-            prev_revenue = _to_number(financials[fin_prev].get(revenue_row))
-            prev_cogs = _to_number(financials[fin_prev].get("Cost Of Revenue"))
-            if recent_revenue > 0 and prev_revenue > 0:
-                if ((recent_revenue - recent_cogs) / recent_revenue) > ((prev_revenue - prev_cogs) / prev_revenue):
-                    score += 1
+        margin = None if cost is None or revenue is None else ratio(revenue - cost, revenue)
+        margin_prev = None if cost_prev is None or revenue_prev is None else ratio(revenue_prev - cost_prev, revenue_prev)
+        # Reported zero debt in both years cannot fall further, so it counts as a pass.
+        debt_free = debt == 0 and debt_prev == 0
 
-            recent_assets = _to_number(balance_sheet[bs_recent].get("Total Assets"))
-            prev_assets = _to_number(balance_sheet[bs_prev].get("Total Assets"))
-            recent_turnover = (recent_revenue / recent_assets) if recent_assets > 0 else 0.0
-            prev_turnover = (prev_revenue / prev_assets) if prev_assets > 0 else 0.0
-            if recent_turnover > prev_turnover:
-                score += 1
-        except Exception as e:
-            logger.error(f"Error calculating efficiency score for {self.symbol}: {e}")
-        return score
+        return {
+            "Positive ROA": above(roa, 0),
+            "Rising ROA": above(ratio(income, assets), ratio(income_prev, assets_prev)),
+            "Positive cash flow": above(cash, 0),
+            "Cash flow above profit": above(cash, net_income),
+            "Lower debt ratio": True if debt_free else above(ratio(debt_prev, assets_prev), ratio(debt, assets)),
+            "Higher current ratio": above(ratio(current, dues), ratio(current_prev, dues_prev)),
+            "No new shares": None if shares is None else shares <= shares_prev,
+            "Higher gross margin": above(margin, margin_prev),
+            "Higher asset turnover": above(ratio(revenue, assets), ratio(revenue_prev, assets_prev)),
+        }
 
     def get_analysis_summary(self) -> dict[str, Any]:
         return {
             "symbol": self.symbol,
             "f_score": self.f_score,
+            "status": self.status,
+            "signals": self.signals,
             "score_breakdown": self.score_breakdown,
             "analysis_date": datetime.now().isoformat(),
             "interpretation": self._interpret_score(),
@@ -367,7 +342,5 @@ class FundamentalAnalysis:
         return "Weak financial position"
 
     def get_traditional_f_score(self) -> int:
-        try:
-            return int(self._calc_profitability() + self._calc_leverage() + self._calc_efficiency())
-        except Exception:
-            return 0
+        """Number of signals passed (0-9). Unknown signals are not counted."""
+        return sum(result is True for result in self.signals.values())

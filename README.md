@@ -70,6 +70,17 @@ Key configuration lives in [src/config.py](src/config.py):
 - `MCAP_THRESHOLD_SMALL` / `MCAP_THRESHOLD_MID` / `MCAP_THRESHOLD_LARGE`: Market cap thresholds
 - `PROCESS_DATA_FILE_PATH`: Output workbook path (`data/processed_data.xlsx`)
 
+## How the F-Score works
+
+Nine yes/no signals are worth 50 (profitability), 30 (debt and liquidity) and 20 (efficiency) points.
+
+- A signal is **unknown** when Yahoo lacks the data. Unknown signals are left out, and the score is the
+  share of known points earned. With fewer than 7 known signals, no score is given.
+- **Banks, insurers and lenders are not scored**, because they do not report figures such as a current
+  ratio. They skip the F-Score filter and are scanned for breakouts on price alone.
+- `F-Score Status` shows the result, such as `6 of 8 passed, 1 unknown`, or why there is no score. The
+  `Signal:` columns in the workbook list each signal.
+
 ## Documentation
 
 - [Documentation Overview](docs/README.md)

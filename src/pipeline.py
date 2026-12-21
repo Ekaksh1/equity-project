@@ -8,6 +8,9 @@ from src.config import (
     BREAKOUT_DATE_COLUMN_TEMPLATE,
     BREAKOUT_TYPE_COLUMN_TEMPLATE,
     F1_MCAP_THRESHOLD,
+    F_SCORE_NOT_APPLICABLE,
+    F_SCORE_SIGNAL_COLUMN_TEMPLATE,
+    F_SCORE_STATUS_COLUMN,
     F1_THRESHOLD,
     INFO_MAX_AGE_HOURS,
     PIOTROSKI_F1_SCORE_COLUMN,
@@ -17,7 +20,7 @@ from src.config import (
     get_logger,
     set_uploaded_file_path,
 )
-from src.models import EquityTicker, FundamentalAnalysis
+from src.models import SIGNALS, EquityTicker, FundamentalAnalysis, f_score_applies
 from src.utils import (
     normalize_stock_symbol,
     safe_append_to_excel,
@@ -138,39 +141,62 @@ def gather_equity_info(
 
 
 def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
+    """Score every stock above the market-cap cutoff and record why any were not scored.
+
+    Returns the number of stocks scored. If a stock's statements cannot be downloaded,
+    its last score is kept and the status column says the update failed.
+    """
     if mcap_threshold is None:
         mcap_threshold = F1_MCAP_THRESHOLD
     if not PROCESS_DATA_FILE_PATH.exists():
         raise FileNotFoundError("No processed data file. Run gather_equity_info first.")
     df = safe_read_excel(PROCESS_DATA_FILE_PATH)
     df["market_capitalization"] = pd.to_numeric(df.get("market_capitalization", pd.Series(dtype=float)), errors="coerce")
-    eligible = df[df["market_capitalization"] > mcap_threshold]
-    if eligible.empty:
-        logger.warning("No symbols with market cap above threshold")
-        return 0
 
-    results = []
-    for symbol in tqdm(eligible["symbol"].dropna().astype(str).tolist(), desc="Calculating F1 scores"):
+    signal_cols = {name: F_SCORE_SIGNAL_COLUMN_TEMPLATE.format(signal=name) for name in SIGNALS}
+    score_cols = [PIOTROSKI_F1_SCORE_COLUMN, PIOTROSKI_F1_SCORE_DATE_COLUMN, *signal_cols.values()]
+    for col in [*score_cols, F_SCORE_STATUS_COLUMN]:
+        df[col] = df[col].astype(object) if col in df.columns else pd.Series(None, index=df.index, dtype=object)
+
+    def set_result(idx, status: str, analysis: Optional[FundamentalAnalysis] = None) -> None:
+        df.loc[idx, score_cols] = None
+        df.loc[idx, F_SCORE_STATUS_COLUMN] = status
+        if analysis is None:
+            return
+        for name, result in analysis.signals.items():
+            df.loc[idx, signal_cols[name]] = {True: "pass", False: "fail", None: "unknown"}[result]
+        if analysis.f_score is not None:
+            df.loc[idx, PIOTROSKI_F1_SCORE_COLUMN] = analysis.f_score
+            df.loc[idx, PIOTROSKI_F1_SCORE_DATE_COLUMN] = pd.Timestamp.now()
+
+    scored = 0
+    for idx, row in tqdm(df.iterrows(), total=len(df), desc="Calculating F1 scores"):
+        symbol, mcap = row["symbol"], row["market_capitalization"]
         if not validate_stock_symbol(symbol):
-            continue
-        try:
-            ticker = EquityTicker(symbol=symbol, fetch=False)
-            if not ticker.is_valid():
+            set_result(idx, "Not scored: invalid symbol")
+        elif pd.isna(mcap):
+            set_result(idx, "Not scored: market cap unknown")
+        elif mcap <= mcap_threshold:
+            set_result(idx, "Not scored: market cap below cutoff")
+        elif not f_score_applies(row.get("sector"), row.get("industry")):
+            set_result(idx, F_SCORE_NOT_APPLICABLE)
+        else:
+            try:
+                analysis = FundamentalAnalysis(symbol=symbol)
+            except Exception as e:
+                logger.error(f"Error calculating F1 for {symbol}: {e}")
+                if pd.notna(row[PIOTROSKI_F1_SCORE_COLUMN]):
+                    df.loc[idx, F_SCORE_STATUS_COLUMN] = f"Update failed, showing the last score: {e}"
+                else:
+                    set_result(idx, f"Could not score: {e}")
                 continue
-            analysis = FundamentalAnalysis(symbol=symbol)
-            score = analysis.f_score
-            if isinstance(score, (int, float)) and not pd.isna(score) and 0 <= score <= 100:
-                results.append((symbol, float(score)))
-        except Exception as e:
-            logger.error(f"Error calculating F1 for {symbol}: {e}")
+            set_result(idx, analysis.status, analysis)
+            scored += analysis.f_score is not None
 
-    for symbol, score in results:
-        mask = df["symbol"] == symbol
-        if mask.any():
-            df.loc[mask, PIOTROSKI_F1_SCORE_COLUMN] = score
-            df.loc[mask, PIOTROSKI_F1_SCORE_DATE_COLUMN] = pd.Timestamp.now()
+    if scored == 0:
+        logger.warning(f"No stocks were scored. Reasons: {df[F_SCORE_STATUS_COLUMN].value_counts().to_dict()}")
     safe_write_excel(df, PROCESS_DATA_FILE_PATH)
-    return len(results)
+    return scored
 
 
 def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type: str = "Classic Breakout") -> int:
@@ -180,7 +206,9 @@ def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type
     if PIOTROSKI_F1_SCORE_COLUMN not in df.columns:
         raise ValueError("F1 scores not calculated. Run calculate_f1_scores first.")
     df[PIOTROSKI_F1_SCORE_COLUMN] = pd.to_numeric(df[PIOTROSKI_F1_SCORE_COLUMN], errors="coerce")
-    eligible = df[df[PIOTROSKI_F1_SCORE_COLUMN] > F1_THRESHOLD]
+    # Banks, insurers and lenders have no F-Score to filter on, so scan them on price alone.
+    unfiltered = df.get(F_SCORE_STATUS_COLUMN, pd.Series(index=df.index, dtype=object)) == F_SCORE_NOT_APPLICABLE
+    eligible = df[(df[PIOTROSKI_F1_SCORE_COLUMN] > F1_THRESHOLD) | unfiltered]
     if eligible.empty:
         logger.warning("No symbols with F1 score above threshold")
         return 0
