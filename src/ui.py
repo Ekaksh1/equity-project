@@ -563,7 +563,8 @@ def symbols_page():
                     with ui.card().classes("bg-gray-50 rounded-xl p-6 mt-6"):
                         ui.label("CSV Requirements:").classes("font-semibold text-gray-700 mb-3")
                         ui.label("• Must contain a SYMBOL column (case-insensitive)").classes("text-sm text-gray-600")
-                        ui.label("• NSE symbols with or without .NS suffix (e.g., RELIANCE or RELIANCE.NS)").classes("text-sm text-gray-600")
+                        ui.label("• NSE symbols as listed, e.g. RELIANCE or M&M (.NS is added)").classes("text-sm text-gray-600")
+                        ui.label("• RELIANCE.BO for BSE, AAPL.US for US stocks").classes("text-sm text-gray-600")
 
                 # Current data
                 with ui.card().classes("glass-card rounded-2xl p-8 mb-8 w-full"):
@@ -659,14 +660,23 @@ async def _handle_popup_upload(event: UploadEventArguments, dialog):
         df["SYMBOL"] = df["SYMBOL"].fillna("").astype(str).map(normalize_stock_symbol)
         df = df[df["SYMBOL"].str.len() > 0]
         valid = [s for s in df["SYMBOL"].tolist() if validate_stock_symbol(s)]
+        skipped = sorted(set(df["SYMBOL"]) - set(valid))
         if not valid:
-            ui.notify("No valid symbols found", color="negative")
+            ui.notify(f"No valid symbols found. Skipped: {', '.join(skipped[:10])}", color="negative", multi_line=True)
             file_path.unlink(missing_ok=True)
             return
         df = df[df["SYMBOL"].isin(valid)].drop_duplicates(subset=["SYMBOL"])
         safe_write_csv(df, file_path)
         set_uploaded_file_path(file_path)
-        ui.notify(f"Uploaded {len(df)} valid symbols", color="positive")
+        if skipped:
+            more = f" and {len(skipped) - 10} more" if len(skipped) > 10 else ""
+            ui.notify(
+                f"Uploaded {len(df)} symbols. Skipped {len(skipped)} that are not valid symbols "
+                f"(letters, digits, & and -, plus an optional suffix such as .NS): {', '.join(skipped[:10])}{more}",
+                color="warning", multi_line=True, timeout=0, close_button=True,
+            )
+        else:
+            ui.notify(f"Uploaded {len(df)} symbols", color="positive")
         dialog.close()
     except Exception as e:
         ui.notify(f"Upload error: {e}", color="negative")

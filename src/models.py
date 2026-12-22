@@ -1,5 +1,6 @@
-from datetime import datetime
 import time
+from datetime import datetime, timedelta
+from datetime import time as day_time
 from functools import lru_cache
 from typing import Any, Optional
 
@@ -7,11 +8,19 @@ import pandas as pd
 import yfinance as yf
 
 from src.config import F_SCORE_MIN_KNOWN_SIGNALS, FILE_DIR, get_logger
-from src.utils import api_rate_limiter, validate_stock_symbol
+from src.utils import api_rate_limiter, validate_stock_symbol, yahoo_symbol
 
 logger = get_logger(__name__)
 
 OHLCV_CACHE_TTL_SECONDS: int = 86400
+# A day's price bar is final once the exchange has closed and Yahoo has caught up.
+# Before that, the last bar holds part of a day, so its volume and close mislead.
+DAY_FINAL_AFTER: dict[str, day_time] = {
+    "Asia/Kolkata": day_time(16, 0),  # NSE and BSE close at 15:30
+    "America/New_York": day_time(16, 30),  # NYSE and Nasdaq close at 16:00
+}
+DEFAULT_DAY_FINAL_AFTER = day_time(17, 0)
+SUFFIX_TIMEZONES: dict[str, str] = {".NS": "Asia/Kolkata", ".BO": "Asia/Kolkata", ".US": "America/New_York"}
 # Yahoo has used both names for the revenue row, so accept either.
 REVENUE_ROWS: tuple[str, ...] = ("Total Revenue", "Operating Revenue")
 # A missing "Long Term Debt" row does not mean debt-free: Yahoo omits it even for
@@ -34,6 +43,33 @@ SIGNALS: dict[str, tuple[str, float]] = {
 # Lenders and insurers have no current ratio or gross margin, and debt is their raw
 # material. Other financial companies (exchanges, asset managers) report normally.
 NON_APPLICABLE_INDUSTRIES: tuple[str, ...] = ("Banks", "Insurance", "Credit Services", "Mortgage Finance")
+
+
+def _now(tz: str) -> pd.Timestamp:
+    return pd.Timestamp.now(tz=tz)
+
+
+def _final_after(tz: str) -> day_time:
+    return DAY_FINAL_AFTER.get(tz, DEFAULT_DAY_FINAL_AFTER)
+
+
+def last_final_moment(tz: str) -> pd.Timestamp:
+    """The latest time a trading day's bar became final, in the exchange's time zone."""
+    now = _now(tz)
+    final = _final_after(tz)
+    cutoff = now.normalize() + timedelta(hours=final.hour, minutes=final.minute)
+    return cutoff if now >= cutoff else cutoff - timedelta(days=1)
+
+
+def completed_bars(hist: pd.DataFrame) -> pd.DataFrame:
+    """Drop today's bar if the exchange's day is not final yet."""
+    if hist.empty or not isinstance(hist.index, pd.DatetimeIndex) or hist.index.tz is None:
+        return hist
+    tz = str(hist.index.tz)
+    now = _now(tz)
+    if hist.index[-1].date() == now.date() and now.time() < _final_after(tz):
+        return hist.iloc[:-1]
+    return hist
 
 
 def _billions(value: Optional[float]) -> Optional[float]:
@@ -86,7 +122,7 @@ class EquityTicker:
     def _fetch_data(self) -> None:
         try:
             api_rate_limiter.wait_if_needed()
-            ticker = yf.Ticker(self.symbol)
+            ticker = yf.Ticker(yahoo_symbol(self.symbol))
             info = getattr(ticker, "get_info", None) or getattr(ticker, "info", None)
             info = info() if callable(info) else info
             if not info:
@@ -120,13 +156,13 @@ class EquityTicker:
         cache_dir.mkdir(parents=True, exist_ok=True)
         cache_file = cache_dir / f"{self.symbol}_{years_ago}y.pkl"
         try:
-            if cache_file.exists() and (time.time() - cache_file.stat().st_mtime) < OHLCV_CACHE_TTL_SECONDS:
-                return pd.read_pickle(cache_file)
+            if cache_file.exists() and self._cache_is_current(cache_file.stat().st_mtime):
+                return completed_bars(pd.read_pickle(cache_file))
         except Exception as e:
             logger.warning(f"Ignoring unreadable OHLCV cache for {self.symbol}: {e}")
         try:
             api_rate_limiter.wait_if_needed()
-            ticker = yf.Ticker(self.symbol)
+            ticker = yf.Ticker(yahoo_symbol(self.symbol))
             hist = ticker.history(period=f"{years_ago}y")
             if hist is None:
                 hist = pd.DataFrame()
@@ -135,10 +171,17 @@ class EquityTicker:
                     hist.to_pickle(cache_file)
                 except Exception as e:
                     logger.warning(f"Could not write OHLCV cache for {self.symbol}: {e}")
-            return hist
+            return completed_bars(hist)
         except Exception as e:
             logger.error(f"Error fetching historical data for {self.symbol}: {e}")
             return pd.DataFrame()
+
+    def _cache_is_current(self, saved_at: float) -> bool:
+        """Reuse saved prices for up to a day, but not past the next final daily bar."""
+        if time.time() - saved_at >= OHLCV_CACHE_TTL_SECONDS:
+            return False
+        tz = next((tz for suffix, tz in SUFFIX_TIMEZONES.items() if self.symbol.endswith(suffix)), None)
+        return tz is None or saved_at >= last_final_moment(tz).timestamp()
 
     def is_valid(self) -> bool:
         return bool(self.symbol and validate_stock_symbol(self.symbol))
@@ -179,7 +222,7 @@ class FundamentalAnalysis:
     def _fetch_financial_data(symbol: str) -> dict[str, Any]:
         try:
             api_rate_limiter.wait_if_needed()
-            ticker = yf.Ticker(symbol)
+            ticker = yf.Ticker(yahoo_symbol(symbol))
             financials = ticker.financials
             balance_sheet = ticker.balance_sheet
             cash_flow = ticker.cashflow

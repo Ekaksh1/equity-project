@@ -33,6 +33,9 @@ MCAP_THRESHOLD_LARGE: float = 100e9
 # ₹5,000 crore for NSE stocks but $50B for US stocks.
 F1_MCAP_THRESHOLD: float = float(os.getenv("F1_MCAP_THRESHOLD", "50e9"))
 # Step 0 re-fetches company info for rows whose updated_at is older than this.
+# Added to symbols written without an exchange, e.g. RELIANCE -> RELIANCE.NS. Set it to an
+# empty string to leave such symbols alone. Write US stocks as AAPL.US either way.
+DEFAULT_SYMBOL_SUFFIX: str = os.getenv("DEFAULT_SYMBOL_SUFFIX", ".NS")
 INFO_MAX_AGE_HOURS: float = float(os.getenv("INFO_MAX_AGE_HOURS", "24"))
 
 _current_uploaded_file: Optional[Path] = None

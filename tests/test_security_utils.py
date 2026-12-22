@@ -21,10 +21,10 @@ from src.utils import (
 
 class TestUtils(unittest.TestCase):
     def test_validate_stock_symbol(self):
-        for symbol in ("RELIANCE", "TCS", "INFY.NS", "HDFCBANK", "ITC"):
+        for symbol in ("RELIANCE", "TCS", "INFY.NS", "HDFCBANK", "ITC", "M&M.NS"):
             self.assertTrue(validate_stock_symbol(symbol), symbol)
 
-        for symbol in ("", "A" * 25, "REL<IANCE", "TCS;DROP", "INF&Y", "HDF|CBANK", 123, None):
+        for symbol in ("", "A" * 25, "REL<IANCE", "TCS;DROP", "HDF|CBANK", "A.B.C", ".NS", 123, None):
             self.assertFalse(validate_stock_symbol(symbol), repr(symbol))
 
     def test_normalize_stock_symbol(self):

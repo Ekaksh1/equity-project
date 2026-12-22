@@ -64,14 +64,18 @@ def filter_results(
 
 
 def currency_for(symbol: str) -> str:
-    return "₹" if str(symbol).endswith((".NS", ".BO")) else ""
+    symbol = str(symbol)
+    if symbol.endswith((".NS", ".BO")):
+        return "₹"
+    return "$" if symbol.endswith(".US") else ""
 
 
 def format_market_cap(value: Any, symbol: str) -> str:
     """Rupee amounts in crore, as on Indian sites; others in billions."""
     if pd.isna(value):
         return "N/A"
-    return f"₹{value / 1e7:,.0f} cr" if currency_for(symbol) else f"{value / 1e9:,.1f}B"
+    mark = currency_for(symbol)
+    return f"₹{value / 1e7:,.0f} cr" if mark == "₹" else f"{mark}{value / 1e9:,.1f}B"
 
 
 def table_rows(df: pd.DataFrame) -> list[dict[str, Any]]:

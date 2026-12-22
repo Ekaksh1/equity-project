@@ -64,11 +64,19 @@ equity-project/
 └── pyproject.toml      # Project configuration
 ```
 
+## Symbols
+
+Write NSE symbols as they appear on the exchange, such as `RELIANCE`, `M&M` or `BAJAJ-AUTO`;
+`.NS` is added for you. Use `RELIANCE.BO` for BSE and `AAPL.US` for US stocks.
+
+Prices use completed trading days only: during market hours today's bar is left out.
+
 ## Configuration
 
 Key configuration lives in [src/config.py](src/config.py):
 - `F1_THRESHOLD`: Minimum F-Score for the breakout scan (default `30.0` on a `0–100` scale)
 - `F1_MCAP_THRESHOLD`: Minimum market cap for F-Score scoring (default `50e9`, in the listing's currency; override with the `F1_MCAP_THRESHOLD` env var)
+- `DEFAULT_SYMBOL_SUFFIX`: Added to symbols without one (default `.NS`; set to empty to add none)
 - `INFO_MAX_AGE_HOURS`: Step 0 re-fetches company info older than this (default `24`)
 - `MCAP_THRESHOLD_SMALL` / `MCAP_THRESHOLD_MID` / `MCAP_THRESHOLD_LARGE`: Market cap thresholds
 - `PROCESS_DATA_FILE_PATH`: Output workbook path (`data/processed_data.xlsx`)

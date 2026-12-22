@@ -11,7 +11,7 @@ from typing import Any, Generator, Optional, Union
 
 import pandas as pd
 
-from src.config import get_logger
+from src.config import DEFAULT_SYMBOL_SUFFIX, get_logger
 
 logger = get_logger(__name__)
 
@@ -165,24 +165,37 @@ def safe_file_operation(operation_name: str = "file operation") -> Generator[Non
         gc.collect()
 
 
-def normalize_stock_symbol(symbol: str, default_suffix: str = ".NS") -> str:
+# Yahoo writes US stocks with no suffix. This app stores them as AAPL.US, so they
+# are not mistaken for Indian symbols that still need .NS added.
+US_SUFFIX = ".US"
+
+
+def normalize_stock_symbol(symbol: str, default_suffix: Optional[str] = None) -> str:
+    """Upper-case a symbol and add the default exchange suffix if it has none."""
     if not isinstance(symbol, str):
         return ""
     cleaned = symbol.strip().upper()
     if not cleaned:
         return ""
-    if default_suffix and "." not in cleaned:
-        cleaned = f"{cleaned}{default_suffix}"
+    suffix = DEFAULT_SYMBOL_SUFFIX if default_suffix is None else default_suffix
+    if suffix and "." not in cleaned:
+        cleaned = f"{cleaned}{suffix}"
     return cleaned
 
 
+def yahoo_symbol(symbol: str) -> str:
+    """The symbol as Yahoo Finance expects it."""
+    return symbol[: -len(US_SUFFIX)] if symbol.endswith(US_SUFFIX) else symbol
+
+
 def validate_stock_symbol(symbol: str) -> bool:
+    """Letters, digits and . - & only. NSE uses & (M&M) and - (BAJAJ-AUTO)."""
     if not isinstance(symbol, str):
         return False
     symbol = symbol.strip().upper()
     if len(symbol) < 1 or len(symbol) > 20:
         return False
-    return bool(re.match(r"^[A-Z0-9.-]+$", symbol))
+    return bool(re.fullmatch(r"[A-Z0-9&-]+(\.[A-Z]{1,3})?", symbol))
 
 
 def sanitize_filename(filename: str) -> str:

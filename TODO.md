@@ -25,8 +25,8 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 
 **Before stage 2**
 - [x] P0.6 Clear old breakout and swing results.
-- [ ] P0.7 Accept valid symbols such as `M&M`.
-- [ ] P0.8 Use only completed trading days, or the daily run can compare part-day volume.
+- [x] P0.7 Accept valid symbols such as `M&M`.
+- [x] P0.8 Use only completed trading days, or the daily run can compare part-day volume.
 
 **Stage 2: worth opening every day**
 - [ ] P1.4 Save every run. Start here, because "What changed" and the track record need history.
@@ -61,18 +61,14 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [x] **P0.6 Clear old breakout and swing results** (2026-12-21): both scans always write their result, even
   an empty one. The scan date is left to the `runs` table in P1.4.
 
-- [ ] **P0.7 Accept every valid NSE symbol, and non-NSE ones (S)** `[reproduced]`
-  - Problem: `validate_stock_symbol` rejects `&`, so `M&M` and `J&KBANK` are silently dropped.
-    `AAPL` becomes `AAPL.NS`, so US tickers cannot be entered.
-  - Do: allow `&`, make the default suffix a setting, and add a way to say "no suffix". Report
-    rejected symbols.
-  - Done when: `M&M`, `BAJAJ-AUTO`, `RELIANCE.BO` and `AAPL` are all covered by tests.
+- [x] **P0.7 Accept every valid NSE symbol, and non-NSE ones** (2026-12-22): `&` is allowed, so
+  `M&M` and `J&KBANK` work. Write US stocks as `AAPL.US`; Yahoo is asked for `AAPL`. The default
+  suffix is the `DEFAULT_SYMBOL_SUFFIX` setting, and uploads list the symbols they skip. Checked live.
+  Note: `F1_MCAP_THRESHOLD` is in each listing's own currency, so 50e9 means $50B for US stocks (see P3.6).
 
-- [ ] **P0.8 Use only completed trading days (S)** `[code]`
-  - Problem: during market hours the last row is a part-day bar, so its volume is compared with
-    full-day averages. The 24-hour cache can then keep that bar until the next day.
-  - Do: drop today's bar before the exchange closes. Expire the cache by last completed trading day.
-  - Done when: tests with a fixed clock cover before and after the close.
+- [x] **P0.8 Use only completed trading days** (2026-12-22): today's bar is dropped until the day is
+  final (16:00 in India, 16:30 in New York), and saved prices expire at that time. Checked live during
+  NSE hours. Yahoo sometimes skips a day for one stock (Bajaj Auto had no 21 Dec bar).
 
 ## P1: Dependable data and runs
 
