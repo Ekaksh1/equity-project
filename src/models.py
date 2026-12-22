@@ -36,6 +36,10 @@ SIGNALS: dict[str, tuple[str, float]] = {
 NON_APPLICABLE_INDUSTRIES: tuple[str, ...] = ("Banks", "Insurance", "Credit Services", "Mortgage Finance")
 
 
+def _billions(value: Optional[float]) -> Optional[float]:
+    return None if value is None else value / 1e9
+
+
 def f_score_applies(sector: Any, industry: Any) -> bool:
     """Return False for banks, insurers and lenders, which the F-Score does not suit."""
     if isinstance(industry, str) and industry.strip():
@@ -164,6 +168,7 @@ class FundamentalAnalysis:
         self.score_breakdown: dict[str, float] = {}
         self.f_score: Optional[float] = None
         self.signals: dict[str, Optional[bool]] = dict.fromkeys(SIGNALS)  # None = unknown
+        self.details: dict[str, str] = {}  # the figures behind each known signal
         self.status: str = "Could not score: no financial data"
         if self.financial_data is None:
             self.financial_data = self._fetch_financial_data(symbol)
@@ -307,17 +312,37 @@ class FundamentalAnalysis:
         # Reported zero debt in both years cannot fall further, so it counts as a pass.
         debt_free = debt == 0 and debt_prev == 0
 
-        return {
+        roa_now, roa_prev = ratio(income, assets), ratio(income_prev, assets_prev)
+        debt_now, debt_before = ratio(debt, assets), ratio(debt_prev, assets_prev)
+        liquid, liquid_prev = ratio(current, dues), ratio(current_prev, dues_prev)
+        turnover, turnover_prev = ratio(revenue, assets), ratio(revenue_prev, assets_prev)
+
+        signals = {
             "Positive ROA": above(roa, 0),
-            "Rising ROA": above(ratio(income, assets), ratio(income_prev, assets_prev)),
+            "Rising ROA": above(roa_now, roa_prev),
             "Positive cash flow": above(cash, 0),
             "Cash flow above profit": above(cash, net_income),
-            "Lower debt ratio": True if debt_free else above(ratio(debt_prev, assets_prev), ratio(debt, assets)),
-            "Higher current ratio": above(ratio(current, dues), ratio(current_prev, dues_prev)),
+            "Lower debt ratio": True if debt_free else above(debt_before, debt_now),
+            "Higher current ratio": above(liquid, liquid_prev),
             "No new shares": None if shares is None else shares <= shares_prev,
             "Higher gross margin": above(margin, margin_prev),
-            "Higher asset turnover": above(ratio(revenue, assets), ratio(revenue_prev, assets_prev)),
+            "Higher asset turnover": above(turnover, turnover_prev),
         }
+        figures = {
+            "Positive ROA": ("{:.1%}", roa),
+            "Rising ROA": ("{:.1%}, was {:.1%}", roa_now, roa_prev),
+            "Positive cash flow": ("{:,.1f}B", _billions(cash)),
+            "Cash flow above profit": ("{:,.1f}B cash, {:,.1f}B profit", _billions(cash), _billions(net_income)),
+            "Lower debt ratio": ("{:.2%} of assets, was {:.2%}", debt_now, debt_before),
+            "Higher current ratio": ("{:.2f}, was {:.2f}", liquid, liquid_prev),
+            "No new shares": ("{:,.4f}B shares, was {:,.4f}B", _billions(shares), _billions(shares_prev)),
+            "Higher gross margin": ("{:.1%}, was {:.1%}", margin, margin_prev),
+            "Higher asset turnover": ("{:.2f}, was {:.2f}", turnover, turnover_prev),
+        }
+        self.details = {
+            name: text.format(*values) for name, (text, *values) in figures.items() if None not in values
+        }
+        return signals
 
     def get_analysis_summary(self) -> dict[str, Any]:
         return {

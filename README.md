@@ -50,7 +50,10 @@ equity-project/
 │   ├── database.py     # SQLite storage (not used by the pipeline yet)
 │   ├── pipeline.py     # 4-step analysis pipeline (gather, F1, breakouts, swings)
 │   ├── utils.py        # CSV/Excel I/O, validation, and rate limiting
-│   └── ui.py           # NiceGUI pages and components
+│   ├── runner.py       # Background runs with progress for the dashboard
+│   ├── results.py      # Results filtering and chart data
+│   ├── results_page.py # Results table and stock details
+│   └── ui.py           # Other pages and shared components
 ├── tests/              # Unit tests
 ├── data/               # Processed Excel outputs
 ├── logs/               # Application logs

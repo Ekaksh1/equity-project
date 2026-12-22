@@ -1,5 +1,9 @@
+import json
+import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Callable, Iterable, Iterator, Optional, Union
 
 import pandas as pd
 from tqdm import tqdm
@@ -8,6 +12,7 @@ from src.config import (
     BREAKOUT_DATE_COLUMN_TEMPLATE,
     BREAKOUT_TYPE_COLUMN_TEMPLATE,
     F1_MCAP_THRESHOLD,
+    F_SCORE_DETAILS_COLUMN,
     F_SCORE_NOT_APPLICABLE,
     F_SCORE_SIGNAL_COLUMN_TEMPLATE,
     F_SCORE_STATUS_COLUMN,
@@ -27,13 +32,65 @@ from src.utils import (
     safe_file_operation,
     safe_read_csv,
     safe_read_excel,
-    safe_write_csv,
     safe_write_excel,
     validate_csv_structure,
     validate_stock_symbol,
 )
 
 logger = get_logger(__name__)
+
+# Called as hook(description, items_done, items_total, current_symbol).
+ProgressHook = Callable[[str, int, int, str], None]
+_progress_hook: ContextVar[Optional[ProgressHook]] = ContextVar("progress_hook", default=None)
+
+
+class RunInProgressError(RuntimeError):
+    """Another analysis, in the dashboard or on the command line, is still running."""
+
+
+@contextmanager
+def report_progress(hook: ProgressHook) -> Iterator[None]:
+    """Send progress to ``hook`` for pipeline calls made inside the block."""
+    token = _progress_hook.set(hook)
+    try:
+        yield
+    finally:
+        _progress_hook.reset(token)
+
+
+def _track(items: Iterable, desc: str, label: Callable[[Any], str] = str) -> Iterator[Any]:
+    items = list(items)
+    hook = _progress_hook.get()
+    for done, item in enumerate(tqdm(items, desc=desc)):
+        if hook:
+            hook(desc, done, len(items), label(item))
+        yield item
+
+
+@contextmanager
+def _exclusive_run() -> Iterator[None]:
+    """Allow one run at a time across processes. The system frees the lock if a run crashes."""
+    path = Path(PROCESS_DATA_FILE_PATH).parent / ".run.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+b") as handle:
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as e:
+            raise RunInProgressError("Another analysis is already running. Try again when it finishes.") from e
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 INFO_COLUMNS = [
@@ -99,7 +156,7 @@ def gather_equity_info(
         if s not in last_updated or _is_stale(last_updated[s], max_age_hours)
     ]
     results = []
-    for symbol in tqdm(to_fetch, desc="Gathering equity info"):
+    for symbol in _track(to_fetch, "Fetching company info"):
         if not validate_stock_symbol(symbol):
             failures[symbol] = "Invalid symbol"
             continue
@@ -154,7 +211,7 @@ def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
     df["market_capitalization"] = pd.to_numeric(df.get("market_capitalization", pd.Series(dtype=float)), errors="coerce")
 
     signal_cols = {name: F_SCORE_SIGNAL_COLUMN_TEMPLATE.format(signal=name) for name in SIGNALS}
-    score_cols = [PIOTROSKI_F1_SCORE_COLUMN, PIOTROSKI_F1_SCORE_DATE_COLUMN, *signal_cols.values()]
+    score_cols = [PIOTROSKI_F1_SCORE_COLUMN, PIOTROSKI_F1_SCORE_DATE_COLUMN, *signal_cols.values(), F_SCORE_DETAILS_COLUMN]
     for col in [*score_cols, F_SCORE_STATUS_COLUMN]:
         df[col] = df[col].astype(object) if col in df.columns else pd.Series(None, index=df.index, dtype=object)
 
@@ -165,12 +222,13 @@ def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
             return
         for name, result in analysis.signals.items():
             df.loc[idx, signal_cols[name]] = {True: "pass", False: "fail", None: "unknown"}[result]
+        df.loc[idx, F_SCORE_DETAILS_COLUMN] = json.dumps(analysis.details)
         if analysis.f_score is not None:
             df.loc[idx, PIOTROSKI_F1_SCORE_COLUMN] = analysis.f_score
             df.loc[idx, PIOTROSKI_F1_SCORE_DATE_COLUMN] = pd.Timestamp.now()
 
     scored = 0
-    for idx, row in tqdm(df.iterrows(), total=len(df), desc="Calculating F1 scores"):
+    for idx, row in _track(df.iterrows(), "Scoring", lambda item: str(item[1]["symbol"])):
         symbol, mcap = row["symbol"], row["market_capitalization"]
         if not validate_stock_symbol(symbol):
             set_result(idx, "Not scored: invalid symbol")
@@ -211,13 +269,12 @@ def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type
     eligible = df[(df[PIOTROSKI_F1_SCORE_COLUMN] > F1_THRESHOLD) | unfiltered]
     if eligible.empty:
         logger.warning("No symbols with F1 score above threshold")
-        return 0
 
     breakout_col = BREAKOUT_TYPE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
     breakout_date_col = BREAKOUT_DATE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
     breakouts = []
 
-    for symbol in tqdm(eligible["symbol"].dropna().astype(str).tolist(), desc=f"Scanning for {breakout_type}"):
+    for symbol in _track(eligible["symbol"].dropna().astype(str), "Scanning for breakouts"):
         if not validate_stock_symbol(symbol):
             continue
         try:
@@ -264,7 +321,7 @@ def scan_swings(window: int = 5) -> int:
         return 0
 
     results = []
-    for symbol in tqdm(symbols, desc="Scanning for swings"):
+    for symbol in _track(symbols, "Finding swing levels"):
         if not validate_stock_symbol(symbol):
             continue
         try:
@@ -290,20 +347,15 @@ def scan_swings(window: int = 5) -> int:
         except Exception as e:
             logger.error(f"Error processing {symbol}: {e}")
 
-    if results:
-        results.sort(key=lambda x: (x[0], pd.to_datetime(x[1])))
-        swing_df = pd.DataFrame(results, columns=["symbol", "Date", "Swing Type", "Swing Price"])
-        sheet_name = f"Swings_{window}"
-        try:
-            safe_append_to_excel(swing_df, PROCESS_DATA_FILE_PATH, sheet_name=sheet_name)
-        except Exception:
-            backup = Path(PROCESS_DATA_FILE_PATH).parent / f"swings_backup_{window}.csv"
-            safe_write_csv(swing_df, backup)
+    # Written even when empty, so levels from an earlier scan never linger.
+    results.sort(key=lambda x: (x[0], pd.to_datetime(x[1])))
+    swing_df = pd.DataFrame(results, columns=["symbol", "Date", "Swing Type", "Swing Price"])
+    safe_append_to_excel(swing_df, PROCESS_DATA_FILE_PATH, sheet_name=f"Swings_{window}")
     return len(results)
 
 
 def run_full_pipeline(csv_file_path: Optional[Union[str, Path]] = None) -> dict[str, Any]:
-    with safe_file_operation("full pipeline"):
+    with safe_file_operation("full pipeline"), _exclusive_run():
         csv_path = Path(csv_file_path) if csv_file_path else get_current_csv_file()
         if not csv_path or not csv_path.exists():
             raise FileNotFoundError("No CSV file provided or found")
@@ -330,12 +382,13 @@ def run_step(
     csv_file_path: Optional[Union[str, Path]] = None,
     failures: Optional[dict[str, str]] = None,
 ) -> int:
-    if step_num == 0:
-        return gather_equity_info(csv_file_path, failures=failures)
-    if step_num == 1:
-        return calculate_f1_scores()
-    if step_num == 2:
-        return scan_breakouts()
-    if step_num == 3:
-        return scan_swings()
+    with _exclusive_run():
+        if step_num == 0:
+            return gather_equity_info(csv_file_path, failures=failures)
+        if step_num == 1:
+            return calculate_f1_scores()
+        if step_num == 2:
+            return scan_breakouts()
+        if step_num == 3:
+            return scan_swings()
     raise ValueError(f"Invalid step number: {step_num}. Must be 0-3.")

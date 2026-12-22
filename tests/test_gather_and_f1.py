@@ -73,7 +73,7 @@ class TestF1Cutoff(unittest.TestCase):
             class FakeAnalysis:
                 def __init__(self, symbol):
                     scored.append(symbol)
-                    self.f_score, self.signals, self.status = 50.0, {}, "ok"
+                    self.f_score, self.signals, self.details, self.status = 50.0, {}, {}, "ok"
 
             with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", xlsx), \
                     patch.object(pipeline, "F1_MCAP_THRESHOLD", 1000), \

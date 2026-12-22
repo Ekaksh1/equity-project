@@ -10,19 +10,21 @@ pandas 3.0.5, Python 3.13), live Yahoo data and outside sources (listed at the e
 
 ## Roadmap: make it worth using every day
 
+For one person on their own PC, so no accounts, hosting or marketing pages.
+
 Goal: the app opens on a short list of what changed today and why each stock is on it.
 
 **Do first**
 - [ ] P1.1 Git remote, because the only copy of the history is in this folder.
 
 **Stage 1: pleasant to use**
-- [ ] P1.3 Run in the background with progress, so the app no longer freezes.
-- [ ] P3.1 and P3.3 Results page with breakouts, search, filters and sorting.
-- [ ] P3.2 and P3.5 Click a stock to see its nine signals, key figures and price chart.
-- [ ] P3.11 Fix the button icons.
+- [x] P1.3 Run in the background with progress, so the app no longer freezes.
+- [x] P3.1 and P3.3 Results page with breakouts, search, filters and sorting.
+- [x] P3.2 and P3.5 Click a stock to see its nine signals, key figures and price chart.
+- [x] P3.11 Fix the button icons.
 
 **Before stage 2**
-- [ ] P0.6 Clear old breakout and swing results.
+- [x] P0.6 Clear old breakout and swing results.
 - [ ] P0.7 Accept valid symbols such as `M&M`.
 - [ ] P0.8 Use only completed trading days, or the daily run can compare part-day volume.
 
@@ -56,11 +58,8 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [x] **P0.5 Do not score banks, insurers and lenders with this formula** (2026-12-21): excluded by industry, because
   exchanges and asset managers report normal statements. Breakouts are still scanned for them, on price alone.
 
-- [ ] **P0.6 Clear old breakout and swing results (S)** `[reproduced]`
-  - Problem: if no stock passes the F-Score cutoff, `scan_breakouts` returns early and yesterday's
-    `True` flags stay. If no swings are found, the old `Swings_5` sheet stays.
-  - Do: always write the result, including an empty one, with the scan date.
-  - Done when: tests cover the empty case for both scans.
+- [x] **P0.6 Clear old breakout and swing results** (2026-12-21): both scans always write their result, even
+  an empty one. The scan date is left to the `runs` table in P1.4.
 
 - [ ] **P0.7 Accept every valid NSE symbol, and non-NSE ones (S)** `[reproduced]`
   - Problem: `validate_stock_symbol` rejects `&`, so `M&M` and `J&KBANK` are silently dropped.
@@ -86,10 +85,9 @@ Goal: the app opens on a short list of what changed today and why each stock is 
   - Do: turn retries on, catch `YFRateLimitError`, wait longer after each failure, and stop the run
     with a clear message if the limit persists.
 
-- [ ] **P1.3 Run the pipeline without freezing the UI (M)** `[code]`
-  - `_run_full`, `_run_step` and `run_analysis` are ordinary functions that block the whole app.
-  - Do: use `nicegui.run.io_bound`, show progress per symbol, disable the buttons during a run, and
-    refresh the page after it. Allow only one run at a time across CLI and UI.
+- [x] **P1.3 Run the pipeline without freezing the UI** (2026-12-21): `src/runner.py` runs it in a background
+  thread with per-symbol progress. A lock file in `data/` allows one run at a time across CLI and UI,
+  and the workbook is swapped in whole, so pages never read a half-written file.
 
 - [ ] **P1.4 Move working storage to SQLite (L)** `[code]`
   - `src/database.py` is tested but unused. Do these in order:
@@ -176,35 +174,36 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 
 ## P3: UI
 
-- [ ] **P3.1 Show what the pipeline finds (M)**: add price, P/E, breakout flag and date, and swing
-  levels to `/results`, which now shows 5 columns and 50 rows.
-- [ ] **P3.2 Explain each score (M)**: the 9 signals are in the workbook and downloads. Open a stock to
-  see them on screen with the numbers behind them, plus its fundamentals.
-- [ ] **P3.3 Search, filter and sort (M)**: symbol or name, sector, breakouts only, score range.
-- [ ] **P3.4 Show failures and data age (S, after P0.3)**: failed symbols with reasons, a "retry failed"
-  button, and a "last updated" time. Page errors on `/dashboard` are now hidden by `except: pass`.
-- [ ] **P3.5 Price chart (M)**: close, SMA20, SMA50, EMA20, volume and swing markers with `ui.echart`,
-  which comes with NiceGUI.
+- [x] **P3.1 Show what the pipeline finds** (2026-12-21): `/results` shows price, breakout date, nearest
+  support and resistance, P/E and market cap, for all stocks instead of the first 50.
+- [x] **P3.2 Explain each score** (2026-12-21): click a stock for its nine signals with the figures behind them.
+- [x] **P3.3 Search, filter and sort** (2026-12-21): symbol or name, sector, breakouts only and minimum
+  score. Downloads contain the filtered stocks.
+- [ ] **P3.4 Show failures and data age (S, after P0.3)**: failed symbols and the last update
+  time are shown. Still to do: a "retry failed" button. Page errors on `/dashboard` are now hidden by `except: pass`.
+- [x] **P3.5 Price chart** (2026-12-21): price, SMA20, SMA50, EMA20 (hidden until clicked), volume, swing
+  points, support and resistance.
 - [ ] **P3.6 Currency and number display (S)**: replace the hard-coded `₹`, never add different
   currencies together, and guard the number columns on `/results` and `/symbols`.
 - [ ] **P3.7 Live log and step status (M, after P1.3)**: auto-refreshing log and
   pending / running / done / failed badges.
-- [ ] **P3.8 Dashboard summaries (M)**: sector split, score distribution and current breakouts in place
-  of the repeated cards.
+- [x] **P3.8 Dashboard summaries** (2026-12-22): graphs of the F-Score spread, stocks by sector (click a
+  sector to open its stocks) and how often each signal passes. Still to do: a current breakouts list,
+  and removing the cards these repeat.
 - [ ] **P3.9 Visual clean-up (M)**: consistent buttons, calmer colours, aligned digits, active page
-  highlight, mobile menu. Remove claims such as "AI-powered", which the app does not do.
-- [ ] **P3.11 Fix button icons (S)** `[reproduced]`: the global `* { font-family: 'Inter' }` rule in
-  `setup_global_styles` overrides the icon font, so names like `upload_file` show as text over the buttons.
+  highlight, mobile menu.
+- [x] **P3.11 Fix button icons** (2026-12-21): the font rule now applies to `body` only.
 - [ ] **P3.12 Built-in stock lists (M, after P0.7 and P1.6)** `[idea]`: choose Nifty 50 or Nifty 500
   instead of uploading a CSV. Runs on 5 and 8 stocks found no breakouts, so a wider list matters.
   Decide where the lists come from, show their date, and make them easy to refresh as members change.
 - [ ] **P3.13 "What changed" home page (M, after P1.4)** `[idea]`: compare the last two runs and show new
   and ended breakouts, score changes with the signals behind them, and failed downloads. Say so
-  clearly when nothing changed. This replaces the welcome page as the first screen.
+  clearly when nothing changed. The welcome page is
+  already gone, so `/` now opens the dashboard.
 - [ ] **P3.14 Watchlist with notes (M, after P1.4)** `[idea]`: star a stock, write why, and see watched
   stocks first on the home page. Clearing results must never delete the watchlist.
 - [ ] **P3.10 Small fixes (S)**: replace `HDFC` in the sample list, since it merged into HDFCBANK in
-  2023. Build Excel downloads in memory instead of writing to the launch folder.
+  2023.
 
 ## P4: Tests and housekeeping
 

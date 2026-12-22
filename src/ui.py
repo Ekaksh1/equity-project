@@ -1,10 +1,14 @@
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
+from typing import Optional
+from urllib.parse import quote
 
 import pandas as pd
 from nicegui import ui
 from nicegui.events import UploadEventArguments
 
+from src import runner
 from src.config import (
     F1_THRESHOLD,
     F_SCORE_STATUS_COLUMN,
@@ -14,7 +18,13 @@ from src.config import (
     get_current_csv_file,
     set_uploaded_file_path,
 )
-from src.pipeline import run_full_pipeline, run_step
+from src.results import (
+    bar_options,
+    download_frame,
+    score_distribution,
+    sector_counts,
+    signal_pass_counts,
+)
 from src.utils import (
     ensure_directory,
     normalize_stock_symbol,
@@ -63,11 +73,9 @@ def setup_global_styles():
             --radius-2xl: 1.5rem;
         }
 
-        * {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        }
-
+        /* Set on body only: a rule on every element would override the icon font. */
         body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
             min-height: 100vh;
             margin: 0;
@@ -254,21 +262,12 @@ def modern_navbar():
 
     with ui.row().classes("modern-navbar w-full"):
         with ui.row().classes("navbar-content w-full"):
-            ui.label("EquityFlow").classes("navbar-brand")
+            ui.label("EquityFlow").classes("navbar-brand cursor-pointer").on("click", lambda: ui.navigate.to("/"))
             with ui.row().classes("navbar-links"):
                 ui.button("Dashboard", on_click=lambda: ui.navigate.to("/dashboard")).classes("nav-link")
                 ui.button("Results", on_click=lambda: ui.navigate.to("/results")).classes("nav-link")
                 ui.button("Symbols", on_click=lambda: ui.navigate.to("/symbols")).classes("nav-link")
                 ui.button("Pipeline", on_click=lambda: ui.navigate.to("/pipeline")).classes("nav-link")
-
-
-def hero_section(title: str, subtitle: str, cta_text: str = "Get Started", cta_action=None):
-    """Create a modern hero section"""
-    with ui.column().classes("w-full text-center py-20 px-6"):
-        ui.label(title).classes("text-5xl md:text-6xl font-bold text-white mb-6 fade-in")
-        ui.label(subtitle).classes("text-xl md:text-2xl text-white/80 mb-10 max-w-3xl mx-auto fade-in")
-        if cta_action:
-            ui.button(cta_text, on_click=cta_action).classes("modern-button text-lg px-8 py-4 fade-in")
 
 
 def metric_card_modern(title: str, value: str, subtitle: str = None, icon: str = None, color: str = "primary"):
@@ -311,51 +310,101 @@ def modern_table(df: pd.DataFrame):
         ui.table.from_pandas(df).classes("w-full").props("flat bordered")
 
 
+def run_panel(buttons: list[ui.button]):
+    """Live progress and the outcome of the last run. Disables ``buttons`` while running."""
+    with ui.card().classes("glass-card rounded-2xl p-6 mb-8 w-full") as panel:
+        with ui.row().classes("items-center gap-3 w-full"):
+            icon = ui.icon("sync", size="sm")
+            title = ui.label().classes("text-lg font-semibold text-gray-900")
+        note = ui.label().classes("text-sm text-gray-600")
+        bar = ui.linear_progress(value=0, show_value=False).classes("w-full")
+        with ui.expansion("Stocks that could not be fetched", icon="warning").classes("w-full") as failed:
+            failed_list = ui.column().classes("gap-1")
+    seen = {"running": runner.get_state().running, "listed": None}
+
+    def refresh():
+        state = runner.get_state()
+        panel.set_visibility(state.running or state.finished is not None)
+        for button in buttons:
+            button.set_enabled(not state.running)
+        bar.set_visibility(state.running)
+        failed.set_visibility(bool(state.failures) and not state.running)
+        if state.running:
+            icon.props("name=sync color=primary")
+            title.set_text(f"{state.title}: {state.activity.lower()}")
+            note.set_text(f"{state.done} of {state.total} done, now {state.symbol}" if state.total else "Please wait")
+            bar.set_value(state.done / state.total if state.total else 0)
+        elif state.finished:
+            icon.props("name=error color=negative" if state.error else "name=check_circle color=positive")
+            title.set_text(f"{state.title} {'failed' if state.error else 'finished'} at {state.finished:%H:%M}")
+            missed = f", {len(state.failures)} could not be fetched" if state.failures else ""
+            note.set_text(state.error or state.summary + missed)
+            if seen["listed"] != state.finished:
+                seen["listed"] = state.finished
+                failed_list.clear()
+                with failed_list:
+                    for symbol, reason in state.failures.items():
+                        ui.label(f"{symbol}: {reason}").classes("text-sm text-gray-700")
+        if seen["running"] and not state.running:
+            ui.navigate.reload()  # show the new results
+        seen["running"] = state.running
+
+    refresh()
+    ui.timer(0.5, refresh)
+
+
+def _chart_card(title: str, note: str, options: dict, height: int, on_click=None) -> None:
+    with ui.card().classes("glass-card rounded-2xl p-6 w-full gap-1"):
+        ui.label(title).classes("text-lg font-semibold text-gray-900")
+        ui.label(note).classes("text-sm text-gray-600")
+        ui.echart(options, on_point_click=on_click).classes("w-full").style(f"height: {height}px")
+
+
+def summary_charts(df: pd.DataFrame) -> None:
+    """Graphs of the latest results: score spread, sectors and how often each signal passes."""
+    df = df.assign(**{"Piotroski F1 Score": pd.to_numeric(df.get("Piotroski F1 Score"), errors="coerce")})
+    if "sector" not in df.columns:
+        df["sector"] = None
+    scored = int(df["Piotroski F1 Score"].notna().sum())
+
+    with ui.grid().classes("grid-cols-1 lg:grid-cols-3 gap-6 w-full mb-8"):
+        bands, counts = score_distribution(df)
+        _chart_card(
+            "F-Score spread",
+            f"{scored} of {len(df)} stocks scored. Breakout scan needs above {F1_THRESHOLD:g}.",
+            # Each bar is labelled by where its band starts: 30 means 30 to 40.
+            bar_options([b.split("-")[0] for b in bands], counts, [str(n) if n else "" for n in counts],
+                        [f"F-Score {b}: {n} stock{'s' * (n != 1)}" for b, n in zip(bands, counts)]),
+            9 * 34 + 40,
+        )
+
+        sectors, counts = sector_counts(df)
+        _chart_card(
+            "Stocks by sector",
+            "Click a sector to see its stocks.",
+            bar_options(sectors, counts, [str(n) for n in counts],
+                        [f"{s}: {n} stock{'s' * (n != 1)}" for s, n in zip(sectors, counts)], horizontal=True, clickable=True),
+            max(160, 34 * len(sectors) + 40),
+            on_click=lambda e: e.name not in ("Other", "Unknown") and ui.navigate.to(f"/results?sector={quote(e.name)}"),
+        )
+
+        signals = signal_pass_counts(df)
+        shares = [round(100 * passed / known) if known else 0 for _, passed, known in signals]
+        _chart_card(
+            "How often each signal passes",
+            "Share of scored stocks passing, out of those with data.",
+            bar_options(
+                [name for name, _, _ in signals], shares,
+                [f"{passed} of {known}" if known else "no data" for _, passed, known in signals],
+                [f"{name}: {passed} of {known} passed ({share}%)" if known else f"{name}: no data"
+                 for (name, passed, known), share in zip(signals, shares)],
+                horizontal=True, max_value=100,
+            ),
+            9 * 34 + 40,
+        )
+
+
 # ==================== PAGES ====================
-
-def welcome_page():
-    """Modern welcome page"""
-    setup_global_styles()
-
-    with ui.column().classes("w-full min-h-screen"):
-        modern_navbar()
-
-        with ui.column().classes("main-content w-full"):
-            hero_section(
-                "Professional Equity Analysis",
-                "Advanced stock screening powered by Piotroski F-Score and technical pattern recognition",
-                "Start Analysis",
-                lambda: ui.navigate.to("/dashboard")
-            )
-
-            with ui.column().classes("w-full max-w-6xl mx-auto px-6 py-16"):
-                ui.label("Key Features").classes("text-3xl font-bold text-white text-center mb-12")
-
-                with ui.grid(columns=3).classes("gap-6 w-full"):
-                    feature_card(
-                        "Smart Screening",
-                        "AI-powered stock analysis with advanced financial metrics",
-                        "auto_awesome",
-                        lambda: ui.navigate.to("/dashboard")
-                    )
-                    feature_card(
-                        "Real-time Data",
-                        "Live market data with instant analysis and updates",
-                        "speed",
-                        lambda: ui.navigate.to("/results")
-                    )
-                    feature_card(
-                        "Professional Reports",
-                        "Detailed analysis with exportable results",
-                        "assessment",
-                        lambda: ui.navigate.to("/pipeline")
-                    )
-
-            with ui.column().classes("w-full bg-white/10 backdrop-blur-lg py-16 mt-12"):
-                with ui.column().classes("w-full max-w-4xl mx-auto px-6 text-center"):
-                    ui.label("Ready to transform your investment strategy?").classes("text-2xl font-semibold text-white mb-6")
-                    ui.button("Start Your Analysis", on_click=lambda: ui.navigate.to("/dashboard")).classes("modern-button text-lg px-8 py-4")
-
 
 def home():
     """Modern dashboard"""
@@ -370,11 +419,15 @@ def home():
                 with ui.row().classes("items-center justify-between mb-8"):
                     with ui.column():
                         ui.label("Dashboard").classes("text-3xl font-bold text-white")
-                        ui.label("Welcome back! Here's your portfolio overview").classes("text-white/70")
+                        if PROCESS_DATA_FILE_PATH.exists():
+                            updated = datetime.fromtimestamp(PROCESS_DATA_FILE_PATH.stat().st_mtime)
+                            ui.label(f"Results last updated {updated:%d %b %Y, %H:%M}").classes("text-white/70")
 
                     with ui.row().classes("gap-3"):
                         ui.button("Upload CSV", on_click=lambda: ui.navigate.to("/symbols"), icon="upload_file").classes("modern-button")
-                        ui.button("Run Analysis", on_click=run_analysis, icon="play_arrow").classes("modern-button")
+                        run_button = ui.button("Run Analysis", on_click=lambda: _start_run(), icon="play_arrow").classes("modern-button")
+
+                run_panel([run_button])
 
                 # Metrics grid
                 if PROCESS_DATA_FILE_PATH.exists():
@@ -394,6 +447,12 @@ def home():
                                 metric_card_modern("Total Cap", f"₹{total:.1f}T", "Combined value", "account_balance", "warning")
                     except Exception:
                         pass
+
+                if PROCESS_DATA_FILE_PATH.exists():
+                    try:
+                        summary_charts(safe_read_excel(PROCESS_DATA_FILE_PATH))
+                    except Exception as e:
+                        ui.label(f"Could not draw the graphs: {e}").classes("text-white mb-8")
 
                 # Quick actions
                 with ui.card().classes("glass-card rounded-2xl p-8 mb-8"):
@@ -429,73 +488,11 @@ def home():
                         except Exception:
                             ui.label("No data available").classes("text-gray-500")
                 else:
-                    with ui.card().classes("glass-card rounded-2xl p-12 text-center"):
+                    with ui.card().classes("glass-card rounded-2xl p-12 items-center w-full"):
                         ui.icon("cloud_upload", size="4rem").classes("text-gray-300 mb-4")
                         ui.label("No Analysis Data").classes("text-xl font-semibold text-gray-600 mb-2")
                         ui.label("Upload your stock symbols to get started").classes("text-gray-500 mb-6")
                         ui.button("Upload Symbols", on_click=lambda: ui.navigate.to("/symbols"), icon="upload").classes("modern-button")
-
-
-def results_page():
-    """Modern results page"""
-    setup_global_styles()
-
-    with ui.column().classes("w-full min-h-screen"):
-        modern_navbar()
-
-        with ui.column().classes("main-content w-full p-6"):
-            with ui.column().classes("w-full max-w-7xl mx-auto"):
-                # Header
-                with ui.row().classes("items-center justify-between mb-8"):
-                    with ui.column():
-                        ui.label("Analysis Results").classes("text-3xl font-bold text-white")
-                        ui.button("← Back to Dashboard", on_click=lambda: ui.navigate.to("/dashboard")).classes("nav-link mt-2")
-
-                if not PROCESS_DATA_FILE_PATH.exists():
-                    with ui.card().classes("glass-card rounded-2xl p-12 text-center"):
-                        ui.icon("table_chart", size="4rem").classes("text-gray-300 mb-4")
-                        ui.label("No Results Available").classes("text-xl font-semibold text-gray-600 mb-2")
-                        ui.label("Run the analysis pipeline to generate results").classes("text-gray-500 mb-6")
-                        ui.button("Start Analysis", on_click=lambda: ui.navigate.to("/dashboard"), icon="play_arrow").classes("modern-button")
-                    return
-
-                try:
-                    df = safe_read_excel(PROCESS_DATA_FILE_PATH)
-
-                    # Summary metrics
-                    with ui.grid(columns=4).classes("gap-6 w-full mb-8"):
-                        metric_card_modern("Total Stocks", str(len(df)), "In portfolio", "inventory_2", "primary")
-                        if "Piotroski F1 Score" in df.columns:
-                            high = len(df[df["Piotroski F1 Score"] >= F1_THRESHOLD])
-                            metric_card_modern("High Quality", str(high), f"F-Score ≥ {F1_THRESHOLD}", "star", "success")
-                        if "sector" in df.columns:
-                            metric_card_modern("Sectors", str(df["sector"].nunique()), "Diversification", "business", "info")
-                        if "market_capitalization" in df.columns:
-                            total = df["market_capitalization"].sum() / 1e12
-                            metric_card_modern("Total Cap", f"₹{total:.1f}T", "Combined value", "account_balance", "warning")
-
-                    # Data table
-                    with ui.card().classes("glass-card rounded-2xl p-8 mb-8"):
-                        with ui.row().classes("items-center justify-between mb-6"):
-                            ui.label("Stock Data").classes("text-xl font-semibold text-gray-900")
-                            with ui.row().classes("gap-3"):
-                                ui.button("Download CSV", on_click=lambda: _download_csv(df), icon="download").classes("modern-button")
-                                ui.button("Download Excel", on_click=lambda: _download_excel(df), icon="download").classes("modern-button")
-
-                        cols = [c for c in ["symbol", "name", "sector", "market_capitalization", "Piotroski F1 Score", F_SCORE_STATUS_COLUMN] if c in df.columns]
-                        if cols:
-                            display = df.reindex(columns=cols).head(50)
-                            if "market_capitalization" in display.columns:
-                                display = display.copy()
-                                display["market_capitalization"] = display["market_capitalization"].apply(lambda x: f"₹{x / 1e9:.1f}B" if pd.notnull(x) and x > 0 else "N/A")
-                            modern_table(display)
-                            if len(df) > 50:
-                                ui.label(f"Showing 50 of {len(df)} stocks").classes("text-sm text-gray-500 mt-4")
-                        else:
-                            ui.label("No displayable columns").classes("text-gray-500")
-
-                except Exception as e:
-                    ui.label(f"Error loading data: {e}").classes("text-red-600")
 
 
 def pipeline_page():
@@ -517,13 +514,15 @@ def pipeline_page():
                 with ui.card().classes("glass-card rounded-2xl p-8 mb-8"):
                     ui.label("Pipeline Controls").classes("text-xl font-semibold text-gray-900 mb-6")
                     with ui.row().classes("gap-4 flex-wrap"):
-                        ui.button("Run Full Pipeline", on_click=_run_full, icon="play_arrow").classes("modern-button")
+                        buttons = [ui.button("Run Full Pipeline", on_click=lambda: _start_run(), icon="play_arrow").classes("modern-button")]
                         for i, label in enumerate(["Step 0: Data", "Step 1: F1 Scores", "Step 2: Breakouts", "Step 3: Swings"]):
                             button_classes = "modern-button" if i == 0 else "nav-link"
-                            ui.button(label, on_click=lambda s=i: _run_step(s), icon=f"looks_{i+1}").classes(button_classes)
+                            buttons.append(ui.button(label, on_click=lambda s=i: _start_run(s), icon="replay").classes(button_classes))
+
+                run_panel(buttons)
 
                 # Pipeline status
-                with ui.card().classes("glass-card rounded-2xl p-8"):
+                with ui.card().classes("glass-card rounded-2xl p-8 w-full"):
                     ui.label("Pipeline Status").classes("text-xl font-semibold text-gray-900 mb-6")
                     log_path = LOG_FILE_PATH
                     if log_path.exists():
@@ -567,7 +566,7 @@ def symbols_page():
                         ui.label("• NSE symbols with or without .NS suffix (e.g., RELIANCE or RELIANCE.NS)").classes("text-sm text-gray-600")
 
                 # Current data
-                with ui.card().classes("glass-card rounded-2xl p-8 mb-8"):
+                with ui.card().classes("glass-card rounded-2xl p-8 mb-8 w-full"):
                     ui.label("Current Stock Data").classes("text-xl font-semibold text-gray-900 mb-6")
                     if PROCESS_DATA_FILE_PATH.exists():
                         try:
@@ -605,56 +604,23 @@ def symbols_page():
 # ==================== HELPER FUNCTIONS ====================
 
 def _download_csv(df: pd.DataFrame):
-    try:
-        content = df.to_csv(index=False)
-        ui.download(content.encode("utf-8"), f"equity_analysis_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
-        ui.notify("Downloaded CSV", color="positive")
-    except Exception as e:
-        ui.notify(f"Download error: {e}", color="negative")
+    content = download_frame(df).to_csv(index=False).encode("utf-8-sig")  # so Excel reads names correctly
+    ui.download(content, f"equity_analysis_{datetime.now():%Y%m%d_%H%M%S}.csv")
 
 
 def _download_excel(df: pd.DataFrame):
-    try:
-        path = Path(f"equity_analysis_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx")
-        df.to_excel(path, index=False)
-        with open(path, "rb") as f:
-            ui.download(f.read(), path.name)
-        path.unlink(missing_ok=True)
-        ui.notify("Downloaded Excel", color="positive")
-    except Exception as e:
-        ui.notify(f"Download error: {e}", color="negative")
+    buffer = BytesIO()
+    download_frame(df).to_excel(buffer, index=False)
+    ui.download(buffer.getvalue(), f"equity_analysis_{datetime.now():%Y%m%d_%H%M%S}.xlsx")
 
 
-def _notify_failures(failures: dict[str, str]):
-    if not failures:
-        return
-    shown = "; ".join(f"{symbol}: {reason}" for symbol, reason in list(failures.items())[:5])
-    more = f" and {len(failures) - 5} more" if len(failures) > 5 else ""
-    ui.notify(f"Could not fetch {len(failures)} symbols. {shown}{more}", color="warning", timeout=10000)
-
-
-def _run_full():
+def _start_run(step: Optional[int] = None):
     csv = get_current_csv_file()
-    if not csv:
+    if csv is None and step in (None, 0):
         ui.notify("No CSV file found. Upload one first.", color="negative")
         return
-    ui.notify(f"Processing: {csv.name}", color="info")
-    try:
-        result = run_full_pipeline(str(csv))
-        ui.notify(f"Pipeline complete! Gathered: {result['step0_gathered']}, F1: {result['step1_f1_scores']}, Breakouts: {result['step2_breakouts']}, Swings: {result['step3_swings']}", color="positive")
-        _notify_failures(result["step0_failed"])
-    except Exception as e:
-        ui.notify(f"Pipeline error: {e}", color="negative")
-
-
-def _run_step(step: int):
-    try:
-        failures: dict[str, str] = {}
-        result = run_step(step, get_current_csv_file() if step == 0 else None, failures=failures)
-        ui.notify(f"Step {step} complete: {result} records processed", color="positive")
-        _notify_failures(failures)
-    except Exception as e:
-        ui.notify(f"Step {step} error: {e}", color="negative")
+    if not runner.start(step, csv):
+        ui.notify("An analysis is already running.", color="warning")
 
 
 def _open_upload_popup():
@@ -718,15 +684,16 @@ def _download_data():
         return
     try:
         df = safe_read_excel(PROCESS_DATA_FILE_PATH)
-        content = df.to_csv(index=False)
-        ui.download(content.encode("utf-8"), f"equity_data_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
-        ui.notify("Downloaded CSV", color="positive")
+        _download_csv(df)
     except Exception as e:
         ui.notify(f"Download error: {e}", color="negative")
 
 
 def _clear_data():
     def do_clear():
+        if runner.get_state().running:
+            ui.notify("Wait for the analysis to finish first.", color="warning")
+            return
         if PROCESS_DATA_FILE_PATH.exists():
             PROCESS_DATA_FILE_PATH.unlink()
         ui.notify("All data cleared", color="positive")
@@ -738,17 +705,3 @@ def _clear_data():
             ui.button("Cancel", on_click=dialog.close).classes("nav-link")
             ui.button("Delete All", on_click=lambda: (do_clear(), dialog.close())).classes("modern-button bg-red-600")
     dialog.open()
-
-
-def run_analysis():
-    csv = get_current_csv_file()
-    if not csv:
-        ui.notify("No CSV file found. Upload one first.", color="warning")
-        return
-    ui.notify("Starting analysis pipeline...", color="info")
-    try:
-        result = run_full_pipeline(str(csv))
-        ui.notify(f"Pipeline complete! Gathered: {result['step0_gathered']}, F1: {result['step1_f1_scores']}, Breakouts: {result['step2_breakouts']}, Swings: {result['step3_swings']}", color="positive")
-        _notify_failures(result["step0_failed"])
-    except Exception as e:
-        ui.notify(f"Pipeline error: {e}", color="negative")

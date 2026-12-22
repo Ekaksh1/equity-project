@@ -16,6 +16,8 @@ PIOTROSKI_F1_SCORE_COLUMN: str = "Piotroski F1 Score"
 PIOTROSKI_F1_SCORE_DATE_COLUMN: str = "Piotroski F1 Score Date"
 F_SCORE_STATUS_COLUMN: str = "F-Score Status"
 F_SCORE_SIGNAL_COLUMN_TEMPLATE: str = "Signal: {signal}"
+# JSON of the figures behind each signal, for the details view (left out of downloads).
+F_SCORE_DETAILS_COLUMN: str = "Signal Details"
 F_SCORE_NOT_APPLICABLE: str = "Not applicable (bank, insurer or lender)"
 # With fewer known signals than this (out of 9), no F-Score is given.
 F_SCORE_MIN_KNOWN_SIGNALS: int = 7

@@ -1,7 +1,10 @@
 import gc
+import os
 import re
+import shutil
 import threading
 import time
+import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Generator, Optional, Union
@@ -75,19 +78,36 @@ def safe_write_excel(
     ensure_directory(output_path.parent)
     kwargs.setdefault("index", False)
 
-    if output_path.exists() and not replace_file:
-        try:
-            with pd.ExcelWriter(output_path, engine="openpyxl", mode="a", if_sheet_exists="replace") as writer:
-                df.to_excel(writer, sheet_name=sheet_name, **kwargs)
-            logger.info(f"Wrote Excel: {output_path} ({len(df)} rows, sheet={sheet_name})")
-            return output_path
-        except Exception:
-            pass
-
-    with pd.ExcelWriter(output_path, engine="openpyxl", mode="w") as writer:
-        df.to_excel(writer, sheet_name=sheet_name, **kwargs)
+    # Build the new workbook beside the old one and swap it in, so a page reading the
+    # file during a run never sees it half-written.
+    temp_path = output_path.with_name(f"~{output_path.stem}.tmp.xlsx")
+    try:
+        mode: dict[str, Any] = {"mode": "w"}
+        if output_path.exists() and not replace_file:
+            if zipfile.is_zipfile(output_path):
+                shutil.copyfile(output_path, temp_path)
+                mode = {"mode": "a", "if_sheet_exists": "replace"}
+            else:
+                logger.warning(f"{output_path.name} is not a valid workbook; writing a new one")
+        with pd.ExcelWriter(temp_path, engine="openpyxl", **mode) as writer:
+            df.to_excel(writer, sheet_name=sheet_name, **kwargs)
+        _replace_file(temp_path, output_path)
+    finally:
+        temp_path.unlink(missing_ok=True)
     logger.info(f"Wrote Excel: {output_path} ({len(df)} rows, sheet={sheet_name})")
     return output_path
+
+
+def _replace_file(source: Path, target: Path, attempts: int = 15) -> None:
+    """Swap a file in, waiting briefly if another program (Excel, OneDrive) has it open."""
+    for attempt in range(attempts):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError as e:
+            if attempt == attempts - 1:
+                raise FileHandlingError(f"Could not save {target.name}. Close it in Excel and try again.") from e
+            time.sleep(0.2)
 
 
 def safe_append_to_excel(df: pd.DataFrame, file_path: Union[str, Path], sheet_name: str = "Sheet1", **kwargs) -> Path:

@@ -1,0 +1,254 @@
+"""Loads, filters and shapes analysis results for the dashboard. No UI code."""
+
+import json
+from typing import Any, Optional
+
+import pandas as pd
+
+from src.config import (
+    F_SCORE_DETAILS_COLUMN,
+    F_SCORE_SIGNAL_COLUMN_TEMPLATE,
+    F_SCORE_STATUS_COLUMN,
+    PIOTROSKI_F1_SCORE_COLUMN,
+    PROCESS_DATA_FILE_PATH,
+)
+from src.models import SIGNALS
+
+NUMBER_COLUMNS = [
+    "current_price", "market_capitalization", "pe_ratio", "dividend_yield", "beta", PIOTROSKI_F1_SCORE_COLUMN,
+]
+TEXT_COLUMNS = ["symbol", "name", "sector", "industry", F_SCORE_STATUS_COLUMN]
+SWING_SHEET = "Swings_5"
+
+# Chart colours: a colourblind-safe set, always used for the same line.
+PRICE_COLOR, SMA20_COLOR, SMA50_COLOR, EMA20_COLOR = "#257de0", "#f47230", "#00b894", "#f2a600"
+INK, MUTED, GRID, VOLUME_COLOR = "#191919", "#666666", "#ececec", "#b8bcc4"
+
+
+def load_results() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return (stocks, swing levels). Stocks gain ``support`` and ``resistance`` columns."""
+    with pd.ExcelFile(PROCESS_DATA_FILE_PATH) as book:
+        df = pd.read_excel(book, sheet_name=0)
+        swings = pd.read_excel(book, sheet_name=SWING_SHEET) if SWING_SHEET in book.sheet_names else pd.DataFrame()
+    swings = swings.reindex(columns=["symbol", "Date", "Swing Type", "Swing Price"])
+    for col in NUMBER_COLUMNS:
+        df[col] = pd.to_numeric(df[col], errors="coerce") if col in df.columns else float("nan")
+    for col in [*TEXT_COLUMNS, "Classic Breakout", "Classic Breakout Date", "updated_at", F_SCORE_DETAILS_COLUMN]:
+        if col not in df.columns:
+            df[col] = None
+    df["breakout"] = df["Classic Breakout"].eq(True)
+    # The scan keeps only lows below and highs above the last price, so the nearest are these.
+    lows = swings[swings["Swing Type"] == "swing_low"].groupby("symbol")["Swing Price"].max()
+    highs = swings[swings["Swing Type"] == "swing_high"].groupby("symbol")["Swing Price"].min()
+    df["support"] = pd.to_numeric(df["symbol"].map(lows), errors="coerce")
+    df["resistance"] = pd.to_numeric(df["symbol"].map(highs), errors="coerce")
+    return df, swings
+
+
+def filter_results(
+    df: pd.DataFrame, query: str = "", sector: Optional[str] = None, breakouts_only: bool = False, min_score: float = 0
+) -> pd.DataFrame:
+    """Apply the results page filters. A minimum score above 0 hides stocks without a score."""
+    keep = pd.Series(True, index=df.index)
+    query = (query or "").strip().lower()
+    if query:
+        text = df["symbol"].fillna("").astype(str) + " " + df["name"].fillna("").astype(str)
+        keep &= text.str.lower().str.contains(query, regex=False)
+    if sector:
+        keep &= df["sector"] == sector
+    if breakouts_only:
+        keep &= df["breakout"]
+    if min_score:
+        keep &= df[PIOTROSKI_F1_SCORE_COLUMN] >= min_score
+    return df[keep]
+
+
+def currency_for(symbol: str) -> str:
+    return "₹" if str(symbol).endswith((".NS", ".BO")) else ""
+
+
+def format_market_cap(value: Any, symbol: str) -> str:
+    """Rupee amounts in crore, as on Indian sites; others in billions."""
+    if pd.isna(value):
+        return "N/A"
+    return f"₹{value / 1e7:,.0f} cr" if currency_for(symbol) else f"{value / 1e9:,.1f}B"
+
+
+def table_rows(df: pd.DataFrame) -> list[dict[str, Any]]:
+    """Rows for the table. Numbers stay numbers so sorting works; missing values are None."""
+    def number(value: Any, digits: int = 2) -> Optional[float]:
+        return None if pd.isna(value) else round(float(value), digits)
+
+    rows = []
+    for _, r in df.iterrows():
+        date = pd.to_datetime(r["Classic Breakout Date"], errors="coerce")
+        rows.append({
+            "symbol": r["symbol"],
+            "name": r["name"] if pd.notna(r["name"]) else "",
+            "sector": r["sector"] if pd.notna(r["sector"]) else "",
+            "price": number(r["current_price"]),
+            "score": number(r[PIOTROSKI_F1_SCORE_COLUMN], 1),
+            "status": r[F_SCORE_STATUS_COLUMN] if pd.notna(r[F_SCORE_STATUS_COLUMN]) else "Not scored yet",
+            "breakout": ("Yes" if pd.isna(date) else f"{date:%Y-%m-%d}") if r["breakout"] else None,
+            "pe": number(r["pe_ratio"], 1),
+            "support": number(r["support"]),
+            "resistance": number(r["resistance"]),
+            "mcap": None if pd.isna(r["market_capitalization"]) else round(r["market_capitalization"] / 1e7),
+        })
+    return rows
+
+
+def signal_rows(stock: pd.Series) -> list[tuple[str, str, str]]:
+    """Return (signal, result, figures) for each signal, or [] if the stock was not scored."""
+    results = {name: stock.get(F_SCORE_SIGNAL_COLUMN_TEMPLATE.format(signal=name)) for name in SIGNALS}
+    if all(pd.isna(value) for value in results.values()):
+        return []
+    raw = stock.get(F_SCORE_DETAILS_COLUMN)
+    details = json.loads(raw) if isinstance(raw, str) else {}
+    return [(name, value if isinstance(value, str) else "unknown", details.get(name, "")) for name, value in results.items()]
+
+
+def download_frame(df: pd.DataFrame) -> pd.DataFrame:
+    """The columns worth having in a download."""
+    return df.drop(columns=[F_SCORE_DETAILS_COLUMN, "breakout"], errors="ignore")
+
+
+def chart_options(hist: pd.DataFrame, swings: pd.DataFrame, support: float, resistance: float) -> dict[str, Any]:
+    """ECharts options: price with its averages above, volume in its own panel below."""
+    dates = [f"{d:%Y-%m-%d}" for d in hist.index]
+
+    def values(series: pd.Series, digits: int = 2) -> list[Optional[float]]:
+        return [None if pd.isna(v) else round(float(v), digits) for v in series]
+
+    def line(name: str, series: pd.Series, color: str) -> dict[str, Any]:
+        return {
+            "name": name, "type": "line", "data": values(series), "showSymbol": False,
+            "itemStyle": {"color": color}, "lineStyle": {"width": 2, "color": color},
+        }
+
+    close = hist["Close"]
+    price = line("Price", close, PRICE_COLOR)
+    levels = [(n, v) for n, v in (("Support", support), ("Resistance", resistance)) if pd.notna(v)]
+    price["markLine"] = {
+        "symbol": "none", "silent": True, "animation": False,
+        "lineStyle": {"type": [6, 4], "width": 1.5, "color": MUTED},
+        "data": [{
+            "yAxis": round(float(v), 2),
+            "label": {"formatter": f"{n} {v:,.2f}", "position": "insideStartTop" if n == "Resistance" else "insideStartBottom", "color": MUTED},
+        } for n, v in levels],
+    }
+
+    known = set(dates)
+    series = [
+        price,
+        line("SMA 20", close.rolling(20).mean(), SMA20_COLOR),
+        line("SMA 50", close.rolling(50).mean(), SMA50_COLOR),
+        line("EMA 20", close.ewm(span=20).mean(), EMA20_COLOR),
+    ]
+    down, up = "path://M0,0L10,0L5,9Z", "path://M0,9L10,9L5,0Z"
+    for name, kind, shape in (("Swing high", "swing_high", down), ("Swing low", "swing_low", up)):
+        rows = swings[swings["Swing Type"] == kind]
+        points = [[str(d)[:10], round(float(p), 2)] for d, p in zip(rows["Date"], rows["Swing Price"])]
+        series.append({
+            "name": name, "type": "scatter", "symbol": shape, "symbolSize": 10,
+            "itemStyle": {"color": INK, "borderColor": "#ffffff", "borderWidth": 1},
+            "data": [p for p in points if p[0] in known],
+        })
+    series.append({
+        "name": "Volume", "type": "bar", "xAxisIndex": 1, "yAxisIndex": 1, "data": values(hist["Volume"], 0),
+        "itemStyle": {"color": VOLUME_COLOR}, "barMaxWidth": 24,
+    })
+    axis = {"type": "category", "data": dates, "axisLine": {"lineStyle": {"color": GRID}}, "axisTick": {"show": False}}
+    value_axis = {"type": "value", "axisLabel": {"color": MUTED}, "splitLine": {"lineStyle": {"color": GRID}}}
+    return {
+        "animation": False,
+        "textStyle": {"color": INK},
+        # EMA 20 runs close to SMA 20, so it starts hidden; click its legend entry to show it.
+        "legend": {
+            "top": 0, "left": 0, "textStyle": {"color": INK}, "selected": {"EMA 20": False},
+            "data": ["Price", "SMA 20", "SMA 50", "EMA 20", "Swing high", "Swing low"],
+        },
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross", "label": {"show": False}}},
+        "axisPointer": {"link": [{"xAxisIndex": "all"}]},
+        "grid": [
+            {"left": 64, "right": 16, "top": 40, "height": 250},
+            {"left": 64, "right": 16, "top": 325, "height": 60},
+        ],
+        "xAxis": [
+            {**axis, "gridIndex": 0, "axisLabel": {"show": False}},
+            {**axis, "gridIndex": 1, "axisLabel": {"color": MUTED}},
+        ],
+        "yAxis": [
+            {**value_axis, "gridIndex": 0, "scale": True},
+            {**value_axis, "gridIndex": 1, "name": "Volume", "nameTextStyle": {"color": MUTED}, "splitNumber": 2,
+             "axisLabel": {"color": MUTED, ":formatter": "v => v >= 1e6 ? v / 1e6 + 'M' : v >= 1e3 ? v / 1e3 + 'K' : v"}},
+        ],
+        "series": series,
+    }
+
+
+# ==================== Dashboard summaries ====================
+
+SCORE_BINS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100.01]
+MAX_SECTORS = 8
+
+
+def score_distribution(df: pd.DataFrame) -> tuple[list[str], list[int]]:
+    """Count scored stocks in bands of 10 points. The top band includes 100."""
+    scores = pd.to_numeric(df[PIOTROSKI_F1_SCORE_COLUMN], errors="coerce").dropna()
+    labels = [f"{low}-{min(high, 100):g}" for low, high in zip(SCORE_BINS, SCORE_BINS[1:])]
+    counts = pd.cut(scores, SCORE_BINS, right=False, labels=labels).value_counts().reindex(labels, fill_value=0)
+    return labels, [int(n) for n in counts]
+
+
+def sector_counts(df: pd.DataFrame) -> tuple[list[str], list[int]]:
+    """Stocks per sector, largest first. Past the top sectors the rest fold into "Other"."""
+    counts = df["sector"].fillna("Unknown").value_counts()
+    if len(counts) > MAX_SECTORS:
+        top = counts.iloc[: MAX_SECTORS - 1]
+        counts = pd.concat([top, pd.Series({"Other": counts.iloc[MAX_SECTORS - 1:].sum()})])
+    return [str(name) for name in counts.index], [int(n) for n in counts]
+
+
+def signal_pass_counts(df: pd.DataFrame) -> list[tuple[str, int, int]]:
+    """(signal, stocks passing, stocks with a known result) for each of the nine signals."""
+    rows = []
+    for name in SIGNALS:
+        column = F_SCORE_SIGNAL_COLUMN_TEMPLATE.format(signal=name)
+        values = df[column] if column in df.columns else pd.Series(dtype=object)
+        rows.append((name, int((values == "pass").sum()), int(values.isin(["pass", "fail"]).sum())))
+    return rows
+
+
+def bar_options(
+    categories: list[str], values: list[float], labels: list[str], tooltips: list[str],
+    horizontal: bool = False, clickable: bool = False, max_value: Optional[float] = None,
+) -> dict[str, Any]:
+    """ECharts options for one series of bars, each labelled at its tip."""
+    data = [
+        {"value": value, "label": {"formatter": label}, "tooltipText": tip}
+        for value, label, tip in zip(values, labels, tooltips)
+    ]
+    category_axis = {
+        "type": "category", "data": categories, "axisTick": {"show": False},
+        "axisLine": {"lineStyle": {"color": GRID}}, "axisLabel": {"color": MUTED, "interval": 0},
+    }
+    value_axis = {"type": "value", "minInterval": 1, "axisLabel": {"color": MUTED}, "splitLine": {"lineStyle": {"color": GRID}}}
+    if horizontal:
+        category_axis = {**category_axis, "inverse": True, "axisLabel": {"color": INK, "width": 180, "fontSize": 12, "overflow": "truncate", "interval": 0}}
+        value_axis = {**value_axis, "show": False}
+    if max_value is not None:
+        value_axis["max"] = max_value
+    return {
+        "animation": False,
+        "grid": {"left": 24 if horizontal else 8, "right": 56 if horizontal else 8, "top": 24, "bottom": 8, "containLabel": True},
+        "tooltip": {"trigger": "item", "confine": True, ":formatter": "p => p.data.tooltipText"},
+        "xAxis": value_axis if horizontal else category_axis,
+        "yAxis": category_axis if horizontal else value_axis,
+        "series": [{
+            "type": "bar", "data": data, "barMaxWidth": 24, "cursor": "pointer" if clickable else "default",
+            "itemStyle": {"color": PRICE_COLOR, "borderRadius": [0, 4, 4, 0] if horizontal else [4, 4, 0, 0]},
+            "emphasis": {"itemStyle": {"color": "#1b64be"}},
+            "label": {"show": True, "position": "right" if horizontal else "top", "color": INK},
+        }],
+    }
