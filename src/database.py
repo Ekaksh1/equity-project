@@ -197,3 +197,11 @@ def stock_history(symbol: str, db_path: Optional[Union[str, Path]] = None) -> pd
             """,
             conn, params=(symbol,),
         )
+
+
+def finished_runs(limit: int = 2, db_path: Optional[Union[str, Path]] = None) -> list[dict[str, Any]]:
+    """The latest finished runs, newest first."""
+    init_schema(db_path)
+    with get_connection(db_path) as conn:
+        rows = conn.execute("SELECT * FROM runs WHERE status = 'finished' ORDER BY id DESC LIMIT ?", (limit,))
+        return [dict(row) for row in rows]

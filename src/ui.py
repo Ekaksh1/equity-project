@@ -8,7 +8,7 @@ import pandas as pd
 from nicegui import ui
 from nicegui.events import UploadEventArguments
 
-from src import history, runner
+from src import changes, history, runner
 from src.config import (
     F1_THRESHOLD,
     F_SCORE_STATUS_COLUMN,
@@ -432,6 +432,88 @@ def run_history_card() -> None:
         ).style("font-variant-numeric: tabular-nums")
 
 
+def _when(timestamp: str) -> str:
+    return f"{pd.to_datetime(timestamp):%d %b, %H:%M}"
+
+
+def _score(value: Optional[float]) -> str:
+    return "none" if value is None else f"{value:g}"
+
+
+def _stock_link(symbol: str, name: str = "") -> None:
+    """A link that opens the stock's details on the Results page."""
+    ui.link(symbol, f"/results?stock={quote(symbol)}").classes("font-semibold text-indigo-700").tooltip(name or symbol)
+
+
+def what_changed_card() -> None:
+    """New and ended breakouts, score changes and failures since the run before the latest."""
+    try:
+        found = changes.latest_changes()
+    except Exception as e:
+        ui.label(f"Could not compare runs: {e}").classes("text-white mb-8")
+        return
+    if found is None:
+        return
+    latest, previous = found.latest, found.previous
+    with ui.card().classes("glass-card rounded-2xl p-8 mb-8 w-full gap-4"):
+        with ui.column().classes("gap-0"):
+            ui.label("What changed").classes("text-xl font-semibold text-gray-900")
+            if previous is None:
+                ui.label(f"Only one saved run so far ({_when(latest['started_at'])}). "
+                         "Run the analysis again to see what changes.").classes("text-sm text-gray-600")
+            else:
+                ui.label(f"{latest['kind']} run on {_when(latest['started_at'])}, compared with the "
+                         f"{previous['kind']} run on {_when(previous['started_at'])}").classes("text-sm text-gray-600")
+        if previous is not None and found.nothing_changed:
+            with ui.row().classes("items-center gap-2"):
+                ui.icon("check_circle", size="sm").classes("text-green-700")
+                ui.label("Nothing changed: no new or ended breakouts, and every F-Score is the same.").classes("text-gray-800")
+
+        def stock_list(title: str, icon: str, color: str, stocks: list, links: bool = True) -> None:
+            if not stocks:
+                return
+            with ui.row().classes("items-center gap-3 w-full"):
+                ui.icon(icon, size="sm").classes(color)
+                ui.label(f"{title} ({len(stocks)})").classes("font-medium text-gray-900 w-44")
+                with ui.row().classes("gap-3 flex-wrap"):
+                    for stock in stocks:
+                        if links:
+                            _stock_link(stock.symbol, stock.name)
+                        else:  # no longer in the results, so there is nothing to open
+                            ui.label(stock.symbol).classes("font-semibold text-gray-700").tooltip(stock.name or stock.symbol)
+
+        stock_list("New breakouts", "trending_up", "text-green-700", found.new_breakouts)
+        stock_list("Ended breakouts", "trending_flat", "text-gray-600", found.ended_breakouts)
+        stock_list("Added stocks", "add_circle", "text-gray-600", found.added)
+        stock_list("Removed stocks", "remove_circle", "text-gray-600", found.removed, links=False)
+
+        if found.score_changes:
+            ui.label(f"F-Score changes ({len(found.score_changes)})").classes("font-medium text-gray-900 mt-2")
+            with ui.column().classes("w-full gap-0"):
+                for change in found.score_changes:
+                    with ui.row().classes("items-start w-full gap-4 py-2 border-b border-gray-100 no-wrap"):
+                        with ui.element("div").classes("w-36"):
+                            _stock_link(change.symbol, change.name)
+                        up = None not in (change.before, change.after) and change.after > change.before
+                        down = None not in (change.before, change.after) and change.after < change.before
+                        icon = "arrow_upward" if up else "arrow_downward" if down else "swap_vert"
+                        with ui.row().classes("items-center gap-1 w-44 no-wrap"):
+                            ui.icon(icon, size="xs").classes("text-gray-700")
+                            ui.label(f"{_score(change.before)} to {_score(change.after)}").classes("text-gray-900")
+                        with ui.column().classes("gap-0"):
+                            if change.crossed:
+                                ui.label(f"Breakout scan: {change.crossed}").classes("text-sm font-medium text-gray-900")
+                            for signal, was, now in change.flipped:
+                                ui.label(f"{signal}: {was} to {now}").classes("text-sm text-gray-700")
+                            if change.after is None or not change.flipped:
+                                ui.label(change.status).classes("text-sm text-gray-600")
+
+        if found.not_fetched:
+            with ui.expansion(f"Could not fetch {len(found.not_fetched)} in the latest run", icon="warning").classes("w-full"):
+                for symbol, reason in found.not_fetched.items():
+                    ui.label(f"{symbol}: {reason}").classes("text-sm text-gray-700")
+
+
 # ==================== PAGES ====================
 
 def home():
@@ -456,6 +538,7 @@ def home():
                         run_button = ui.button("Run Analysis", on_click=lambda: _start_run(), icon="play_arrow").classes("modern-button")
 
                 run_panel([run_button])
+                what_changed_card()
 
                 # Metrics grid
                 if PROCESS_DATA_FILE_PATH.exists():

@@ -50,6 +50,7 @@ equity-project/
 │   ├── models.py       # EquityTicker and FundamentalAnalysis
 │   ├── database.py     # SQLite run history (data/history.db)
 │   ├── history.py      # Saves each run and its results to the history
+│   ├── changes.py      # Compares the latest run with the one before
 │   ├── pipeline.py     # 4-step analysis pipeline (gather, F1, breakouts, swings)
 │   ├── utils.py        # CSV/Excel I/O, validation, and rate limiting
 │   ├── runner.py       # Background runs with progress for the dashboard
@@ -70,7 +71,8 @@ equity-project/
 
 Every run is saved to `data/history.db`, with the date, settings, result and each stock's
 score, signals, price, breakout and swing levels. The workbook `data/processed_data.xlsx` still
-holds the latest results. The Pipeline page lists past runs.
+holds the latest results. The Pipeline page lists past runs, and the top of the dashboard shows what changed
+since the run before: new and ended breakouts, F-Score changes and the signals behind them.
 
 ## Symbols
 

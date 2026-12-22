@@ -33,7 +33,7 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [ ] P1.2, P1.5 and P1.6 Retries, weekly reuse of financials, and batched price downloads.
 - [ ] P3.12 Built-in stock lists.
 - [ ] P1.9 Automatic run after the market closes.
-- [ ] P3.13 "What changed" home page.
+- [x] P3.13 "What changed" home page.
 
 **Stage 3: something to trust**
 - [ ] P3.14 Watchlist with notes.
@@ -196,10 +196,11 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [ ] **P3.12 Built-in stock lists (M, after P0.7 and P1.6)** `[idea]`: choose Nifty 50 or Nifty 500
   instead of uploading a CSV. Runs on 5 and 8 stocks found no breakouts, so a wider list matters.
   Decide where the lists come from, show their date, and make them easy to refresh as members change.
-- [ ] **P3.13 "What changed" home page (M, after P1.4)** `[idea]`: compare the last two runs and show new
-  and ended breakouts, score changes with the signals behind them, and failed downloads. Say so
-  clearly when nothing changed. The welcome page is
-  already gone, so `/` now opens the dashboard.
+- [x] **P3.13 "What changed" home page** (2026-12-22): the top of the dashboard compares the latest two
+  finished runs: new and ended breakouts, added and removed stocks, F-Score changes with the signals
+  that flipped and whether the score crossed the breakout cutoff, and stocks that could not be fetched.
+  It says so when nothing changed. Each stock links to its details. Still to do: pick which two runs
+  to compare, and show price moves.
 - [ ] **P3.14 Watchlist with notes (M, after P1.4)** `[idea]`: star a stock, write why, and see watched
   stocks first on the home page. Clearing results must never delete the watchlist.
 - [ ] **P3.10 Small fixes (S)**: replace `HDFC` in the sample list, since it merged into HDFCBANK in

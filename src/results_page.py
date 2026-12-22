@@ -50,8 +50,8 @@ def _columns() -> list[dict]:
     ]
 
 
-def results_page(sector: Optional[str] = None):
-    """``sector`` comes from the address, e.g. /results?sector=Technology."""
+def results_page(sector: Optional[str] = None, stock: Optional[str] = None):
+    """Both come from the address: /results?sector=Technology, or /results?stock=TCS.NS to open a stock."""
     setup_global_styles()
     with ui.column().classes("w-full min-h-screen"):
         modern_navbar()
@@ -70,6 +70,10 @@ def results_page(sector: Optional[str] = None):
                 ui.label(f"Could not load the results: {e}").classes("text-white")
                 return
             _results_card(df, swings, sector)
+            if stock in set(df["symbol"]):
+                ui.timer(0.1, lambda: _open_details(df, swings, stock), once=True)
+            elif stock:
+                ui.notify(f"{stock} is not in the latest results", color="warning")
 
 
 def _results_card(df: pd.DataFrame, swings: pd.DataFrame, start_sector: Optional[str] = None) -> None:
