@@ -8,6 +8,7 @@ from typing import Any, Callable, Iterable, Iterator, Optional, Union
 import pandas as pd
 from tqdm import tqdm
 
+from src import history
 from src.config import (
     BREAKOUT_DATE_COLUMN_TEMPLATE,
     BREAKOUT_TYPE_COLUMN_TEMPLATE,
@@ -354,13 +355,17 @@ def scan_swings(window: int = 5) -> int:
     return len(results)
 
 
-def run_full_pipeline(csv_file_path: Optional[Union[str, Path]] = None) -> dict[str, Any]:
-    with safe_file_operation("full pipeline"), _exclusive_run():
-        csv_path = Path(csv_file_path) if csv_file_path else get_current_csv_file()
+STEP_NAMES = {0: "Company info", 1: "F-Scores", 2: "Breakouts", 3: "Swing levels"}
+
+
+def run_full_pipeline(csv_file_path: Optional[Union[str, Path]] = None, source: str = "command line") -> dict[str, Any]:
+    csv_path = Path(csv_file_path) if csv_file_path else get_current_csv_file()
+    with safe_file_operation("full pipeline"), _exclusive_run(), history.recorded_run("Full analysis", source, csv_path) as run:
         if not csv_path or not csv_path.exists():
             raise FileNotFoundError("No CSV file provided or found")
         set_uploaded_file_path(csv_path)
         failures: dict[str, str] = {}
+        run["failures"] = failures  # same dict, so a failed run keeps them too
         step0 = gather_equity_info(str(csv_path), failures=failures)
         if failures and not PROCESS_DATA_FILE_PATH.exists():
             symbol, reason = next(iter(failures.items()))
@@ -368,6 +373,7 @@ def run_full_pipeline(csv_file_path: Optional[Union[str, Path]] = None) -> dict[
         step1 = calculate_f1_scores()
         step2 = scan_breakouts()
         step3 = scan_swings()
+        run["summary"] = f"{step1} stocks scored, {step2} breakouts, {step3} swing levels"
         return {
             "step0_gathered": step0,
             "step0_failed": failures,
@@ -381,14 +387,20 @@ def run_step(
     step_num: int,
     csv_file_path: Optional[Union[str, Path]] = None,
     failures: Optional[dict[str, str]] = None,
+    source: str = "command line",
 ) -> int:
-    with _exclusive_run():
-        if step_num == 0:
-            return gather_equity_info(csv_file_path, failures=failures)
-        if step_num == 1:
-            return calculate_f1_scores()
-        if step_num == 2:
-            return scan_breakouts()
-        if step_num == 3:
-            return scan_swings()
-    raise ValueError(f"Invalid step number: {step_num}. Must be 0-3.")
+    if step_num not in STEP_NAMES:
+        raise ValueError(f"Invalid step number: {step_num}. Must be 0-3.")
+    failures = {} if failures is None else failures
+    steps = {
+        0: lambda: gather_equity_info(csv_file_path, failures=failures),
+        1: calculate_f1_scores,
+        2: scan_breakouts,
+        3: scan_swings,
+    }
+    csv_path = Path(csv_file_path) if csv_file_path else None
+    with _exclusive_run(), history.recorded_run(STEP_NAMES[step_num], source, csv_path) as run:
+        run["failures"] = failures
+        count = steps[step_num]()
+        run["summary"] = f"{count} records"
+        return count

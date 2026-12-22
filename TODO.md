@@ -29,7 +29,7 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [x] P0.8 Use only completed trading days, or the daily run can compare part-day volume.
 
 **Stage 2: worth opening every day**
-- [ ] P1.4 Save every run. Start here, because "What changed" and the track record need history.
+- [x] P1.4 Save every run. Done for history; moving working storage off Excel is still open.
 - [ ] P1.2, P1.5 and P1.6 Retries, weekly reuse of financials, and batched price downloads.
 - [ ] P3.12 Built-in stock lists.
 - [ ] P1.9 Automatic run after the market closes.
@@ -86,14 +86,18 @@ Goal: the app opens on a short list of what changed today and why each stock is 
   and the workbook is swapped in whole, so pages never read a half-written file.
 
 - [ ] **P1.4 Move working storage to SQLite (L)** `[code]`
-  - `src/database.py` is tested but unused. Do these in order:
-    - [ ] Add a `runs` table (start time, settings, status, failures) and link results to it.
-    - [ ] Keep one row per symbol per run. Today each run overwrites the last, so there is no history.
-    - [ ] Give swings a unique key, since `append_swings` duplicates rows when run twice.
-    - [ ] Add columns for the F-Score status and the nine signals.
-    - [ ] Call `init_schema()` at startup and store a schema version.
-    - [ ] Switch the pipeline and UI over, and import the existing workbook once.
+  - Done 2026-12-22: every run, from the dashboard or command line, is saved to `data/history.db`
+    with its settings, result, failures and a copy of each stock's results and swing levels. The
+    workbook is imported once as the first run. The Pipeline page lists past runs.
+    - [x] Add a `runs` table (start time, settings, status, failures) and link results to it.
+    - [x] Keep one row per symbol per run.
+    - [x] Give swings a unique key.
+    - [x] Add columns for the F-Score status and the nine signals.
+    - [x] Create the schema on first use and store a schema version.
+    - [x] Import the existing workbook once.
+    - [ ] Switch the pipeline and UI to read and write SQLite instead of the workbook.
     - [ ] Keep Excel for downloads only.
+    - [ ] Delete the empty, unused `data/equity.db` left by the old version of `database.py`.
 
 - [ ] **P1.5 Refresh financial statements in long sessions (S)** `[code]`
   - `lru_cache` on `_fetch_financial_data` never expires and holds only 32 stocks. Replace it with a

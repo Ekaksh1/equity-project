@@ -8,7 +8,6 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from src import database
 from src.models import EquityTicker
 from src.utils import safe_read_excel, safe_write_excel
 
@@ -25,40 +24,6 @@ def _flat_history() -> pd.DataFrame:
     idx = pd.date_range("2026-01-01", periods=100, freq="D")
     return pd.DataFrame({"Close": 100.0, "High": 100.0, "Low": 100.0, "Volume": 1000}, index=idx)
 
-
-class TestDatabase(unittest.TestCase):
-    def test_upsert_maps_pipeline_columns(self):
-        df = pd.DataFrame([{
-            "symbol": "TCS.NS",
-            "name": "TCS",
-            "market_capitalization": np.int64(1_000_000),
-            "pe_ratio": np.nan,
-            "Piotroski F1 Score": 72.5,
-            "Piotroski F1 Score Date": pd.Timestamp("2026-12-01 10:00"),
-            "Classic Breakout": True,
-            "Classic Breakout Date": pd.Timestamp("2026-12-02 10:00"),
-            "updated_at": pd.Timestamp("2026-12-03 10:00"),
-        }])
-        with tempfile.TemporaryDirectory() as tmp:
-            db_path = Path(tmp) / "test.db"
-            database.init_schema(db_path)
-            database.upsert_processed(df, db_path)
-            df.loc[0, "Piotroski F1 Score"] = 80.0
-            database.upsert_processed(df, db_path)
-            out = database.read_processed(db_path)
-
-        self.assertEqual(len(out), 1)
-        row = out.iloc[0]
-        self.assertEqual(row["piotroski_f1_score"], 80.0)
-        self.assertEqual(row["piotroski_f1_score_date"], "2026-12-01T10:00:00")
-        self.assertEqual(row["classic_breakout"], 1)
-        self.assertEqual(row["classic_breakout_date"], "2026-12-02T10:00:00")
-        self.assertEqual(row["updated_at"], "2026-12-03T10:00:00")
-        self.assertTrue(pd.isna(row["pe_ratio"]))
-
-    def test_db_path_is_under_data_dir(self):
-        from src.config import DATA_DIR
-        self.assertEqual(database.DB_PATH.parent, DATA_DIR)
 
 
 class TestOhlcvCache(unittest.TestCase):

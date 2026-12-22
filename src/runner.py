@@ -7,11 +7,11 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from src.config import get_logger
-from src.pipeline import report_progress, run_full_pipeline, run_step
+from src.pipeline import STEP_NAMES, report_progress, run_full_pipeline, run_step
 
 logger = get_logger(__name__)
 
-STEP_TITLES = {0: "Company info", 1: "F-Scores", 2: "Breakouts", 3: "Swing levels"}
+STEP_TITLES = STEP_NAMES
 
 
 @dataclass(frozen=True)
@@ -64,14 +64,14 @@ def _work(step: Optional[int], csv_path: Optional[Path]) -> None:
             activity=activity, done=done, total=total, symbol=symbol
         )):
             if step is None:
-                result = run_full_pipeline(csv_path)
+                result = run_full_pipeline(csv_path, source="dashboard")
                 failures = result["step0_failed"]
                 outcome["summary"] = (
                     f"{result['step1_f1_scores']} stocks scored, {result['step2_breakouts']} breakouts, "
                     f"{result['step3_swings']} swing levels"
                 )
             else:
-                outcome["summary"] = f"{run_step(step, csv_path, failures=failures)} records"
+                outcome["summary"] = f"{run_step(step, csv_path, failures=failures, source='dashboard')} records"
     except Exception as e:
         logger.error(f"Run failed: {e}")
         outcome["error"] = str(e) or type(e).__name__

@@ -8,7 +8,7 @@ import pandas as pd
 from nicegui import ui
 from nicegui.events import UploadEventArguments
 
-from src import runner
+from src import history, runner
 from src.config import (
     F1_THRESHOLD,
     F_SCORE_STATUS_COLUMN,
@@ -404,6 +404,34 @@ def summary_charts(df: pd.DataFrame) -> None:
         )
 
 
+def run_history_card() -> None:
+    """Every saved run, newest first."""
+    with ui.card().classes("glass-card rounded-2xl p-8 mb-8 w-full"):
+        ui.label("Run history").classes("text-xl font-semibold text-gray-900")
+        ui.label("Each run's results are saved, so earlier ones are never lost.").classes("text-sm text-gray-600")
+        try:
+            rows = history.run_rows()
+        except Exception as e:
+            ui.label(f"Could not read the run history: {e}").classes("text-red-600")
+            return
+        if not rows:
+            ui.label("No runs yet.").classes("text-gray-600")
+            return
+
+        def column(name: str, label: str, numeric: bool = False) -> dict:
+            return {"name": name, "label": label, "field": name, "align": "right" if numeric else "left"}
+
+        columns = [
+            column("started", "Started"), column("kind", "Run"), column("source", "From"),
+            column("status", "Result"), column("took", "Took", True), column("stocks", "Stocks", True),
+            column("scored", "Scored", True), column("breakouts", "Breakouts", True),
+            column("failed", "Not fetched", True),
+        ]
+        ui.table(columns=columns, rows=rows, row_key="id", pagination=10).classes("w-full").props(
+            "flat bordered dense"
+        ).style("font-variant-numeric: tabular-nums")
+
+
 # ==================== PAGES ====================
 
 def home():
@@ -520,6 +548,8 @@ def pipeline_page():
                             buttons.append(ui.button(label, on_click=lambda s=i: _start_run(s), icon="replay").classes(button_classes))
 
                 run_panel(buttons)
+
+                run_history_card()
 
                 # Pipeline status
                 with ui.card().classes("glass-card rounded-2xl p-8 w-full"):

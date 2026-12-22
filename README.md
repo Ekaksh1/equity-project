@@ -36,6 +36,7 @@ python run.py --mode cli --step 3  # Scan swing highs/lows
 
 # Run unit tests
 python run.py --mode test
+# or: python -m unittest discover -s tests -t .   (both keep tests away from your data)
 ```
 
 ## Project Structure
@@ -47,7 +48,8 @@ equity-project/
 ├── src/
 │   ├── config.py       # Paths, thresholds, and logging setup
 │   ├── models.py       # EquityTicker and FundamentalAnalysis
-│   ├── database.py     # SQLite storage (not used by the pipeline yet)
+│   ├── database.py     # SQLite run history (data/history.db)
+│   ├── history.py      # Saves each run and its results to the history
 │   ├── pipeline.py     # 4-step analysis pipeline (gather, F1, breakouts, swings)
 │   ├── utils.py        # CSV/Excel I/O, validation, and rate limiting
 │   ├── runner.py       # Background runs with progress for the dashboard
@@ -63,6 +65,12 @@ equity-project/
 ├── sample_stocks.csv   # Sample input CSV
 └── pyproject.toml      # Project configuration
 ```
+
+## Run history
+
+Every run is saved to `data/history.db`, with the date, settings, result and each stock's
+score, signals, price, breakout and swing levels. The workbook `data/processed_data.xlsx` still
+holds the latest results. The Pipeline page lists past runs.
 
 ## Symbols
 

@@ -32,6 +32,10 @@ def main():
     parser.add_argument("--version", action="version", version="Equity Analysis v2.0")
     args = parser.parse_args()
 
+    if args.mode == "test":
+        # Loads tests/__init__.py before the config, so tests use a throwaway data folder.
+        import tests  # noqa: F401
+
     from src.config import setup_logging
 
     setup_logging(logging.DEBUG if args.debug else logging.INFO)
