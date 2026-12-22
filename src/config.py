@@ -36,6 +36,8 @@ F1_MCAP_THRESHOLD: float = float(os.getenv("F1_MCAP_THRESHOLD", "50e9"))
 # Added to symbols written without an exchange, e.g. RELIANCE -> RELIANCE.NS. Set it to an
 # empty string to leave such symbols alone. Write US stocks as AAPL.US either way.
 DEFAULT_SYMBOL_SUFFIX: str = os.getenv("DEFAULT_SYMBOL_SUFFIX", ".NS")
+# Annual statements change rarely, so they are downloaded again only after this many days.
+STATEMENTS_MAX_AGE_DAYS: float = float(os.getenv("STATEMENTS_MAX_AGE_DAYS", "7"))
 INFO_MAX_AGE_HOURS: float = float(os.getenv("INFO_MAX_AGE_HOURS", "24"))
 
 _current_uploaded_file: Optional[Path] = None

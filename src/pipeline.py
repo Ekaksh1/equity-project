@@ -26,7 +26,14 @@ from src.config import (
     get_logger,
     set_uploaded_file_path,
 )
-from src.models import SIGNALS, EquityTicker, FundamentalAnalysis, f_score_applies
+from src.models import (
+    SIGNALS,
+    EquityTicker,
+    FundamentalAnalysis,
+    YahooRateLimited,
+    f_score_applies,
+    prefetch_prices,
+)
 from src.utils import (
     normalize_stock_symbol,
     safe_append_to_excel,
@@ -163,6 +170,8 @@ def gather_equity_info(
             continue
         try:
             ticker = EquityTicker(symbol=symbol)
+        except YahooRateLimited:
+            raise
         except Exception as e:
             logger.error(f"Error fetching data for {symbol}: {e}")
             failures[symbol] = str(e) or type(e).__name__
@@ -242,6 +251,8 @@ def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
         else:
             try:
                 analysis = FundamentalAnalysis(symbol=symbol)
+            except YahooRateLimited:
+                raise
             except Exception as e:
                 logger.error(f"Error calculating F1 for {symbol}: {e}")
                 if pd.notna(row[PIOTROSKI_F1_SCORE_COLUMN]):
@@ -256,6 +267,13 @@ def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
         logger.warning(f"No stocks were scored. Reasons: {df[F_SCORE_STATUS_COLUMN].value_counts().to_dict()}")
     safe_write_excel(df, PROCESS_DATA_FILE_PATH)
     return scored
+
+
+def _prefetch(symbols: list[str]) -> None:
+    hook = _progress_hook.get()
+    if hook and symbols:
+        hook("Downloading prices", 0, len(symbols), "all stocks")
+    prefetch_prices(symbols)
 
 
 def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type: str = "Classic Breakout") -> int:
@@ -274,8 +292,10 @@ def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type
     breakout_col = BREAKOUT_TYPE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
     breakout_date_col = BREAKOUT_DATE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
     breakouts = []
+    symbols = [s for s in eligible["symbol"].dropna().astype(str) if validate_stock_symbol(s)]
+    _prefetch(symbols)
 
-    for symbol in _track(eligible["symbol"].dropna().astype(str), "Scanning for breakouts"):
+    for symbol in _track(symbols, "Scanning for breakouts"):
         if not validate_stock_symbol(symbol):
             continue
         try:
@@ -302,6 +322,8 @@ def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type
                 continue
             if last_close > recent_high and last_volume > avg_volume:
                 breakouts.append(symbol)
+        except YahooRateLimited:
+            raise
         except Exception as e:
             logger.error(f"Error analyzing {symbol}: {e}")
 
@@ -322,6 +344,7 @@ def scan_swings(window: int = 5) -> int:
         return 0
 
     results = []
+    _prefetch([s for s in symbols if validate_stock_symbol(s)])
     for symbol in _track(symbols, "Finding swing levels"):
         if not validate_stock_symbol(symbol):
             continue
@@ -345,6 +368,8 @@ def scan_swings(window: int = 5) -> int:
                     results.append((symbol, str(dates.loc[i]), "swing_high", float(high.loc[i])))
                 if low_mask.loc[i]:
                     results.append((symbol, str(dates.loc[i]), "swing_low", float(low.loc[i])))
+        except YahooRateLimited:
+            raise
         except Exception as e:
             logger.error(f"Error processing {symbol}: {e}")
 

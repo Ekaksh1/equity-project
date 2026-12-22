@@ -16,3 +16,16 @@ if "src.config" not in sys.modules:
     os.environ["DATA_DIR"] = os.path.join(_scratch, "data")
     os.environ["TEMP_DIR"] = os.path.join(_scratch, "temp")
     atexit.register(shutil.rmtree, _scratch, True)
+
+# Tests never download: a batch price download fails at once, and the code falls back to
+# the per-stock fetch that each test replaces with its own data.
+from unittest.mock import patch as _patch  # noqa: E402
+
+import yfinance as _yf  # noqa: E402
+
+
+def _no_network(*args, **kwargs):
+    raise RuntimeError("Network access is disabled in tests")
+
+
+_patch.object(_yf, "download", _no_network).start()

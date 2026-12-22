@@ -30,7 +30,7 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 
 **Stage 2: worth opening every day**
 - [x] P1.4 Save every run. Done for history; moving working storage off Excel is still open.
-- [ ] P1.2, P1.5 and P1.6 Retries, weekly reuse of financials, and batched price downloads.
+- [x] P1.2, P1.5 and P1.6 Retries, weekly reuse of financials, and batched price downloads.
 - [ ] P3.12 Built-in stock lists.
 - [ ] P1.9 Automatic run after the market closes.
 - [x] P3.13 "What changed" home page.
@@ -75,11 +75,9 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [ ] **P1.1 Add a private git remote and push (S)** `[reproduced]`
   - No remote exists. After that, move the project and `.venv` out of OneDrive.
 
-- [ ] **P1.2 Retry downloads properly (S)** `[code]` `[research]`
-  - yfinance 1.7 has `yf.config.network.retries`, which defaults to 0. Rate-limit errors are widely
-    reported [5].
-  - Do: turn retries on, catch `YFRateLimitError`, wait longer after each failure, and stop the run
-    with a clear message if the limit persists.
+- [x] **P1.2 Retry downloads properly** (2026-12-22): yfinance retries dropped connections (2 tries).
+  When Yahoo limits requests, the app waits 10, 30 and 90 s, then stops the whole run with a clear
+  message instead of failing every stock. The run is saved as failed in the history.
 
 - [x] **P1.3 Run the pipeline without freezing the UI** (2026-12-21): `src/runner.py` runs it in a background
   thread with per-symbol progress. A lock file in `data/` allows one run at a time across CLI and UI,
@@ -99,14 +97,13 @@ Goal: the app opens on a short list of what changed today and why each stock is 
     - [ ] Keep Excel for downloads only.
     - [ ] Delete the empty, unused `data/equity.db` left by the old version of `database.py`.
 
-- [ ] **P1.5 Refresh financial statements in long sessions (S)** `[code]`
-  - `lru_cache` on `_fetch_financial_data` never expires and holds only 32 stocks. Replace it with a
-    dated on-disk cache, refreshed about weekly.
+- [x] **P1.5 Refresh financial statements** (2026-12-22): saved on disk and reused for 7 days
+  (`STATEMENTS_MAX_AGE_DAYS`). Incomplete statements are not saved.
 
-- [ ] **P1.6 Download prices in batches (M)** `[code]`
-  - Five stocks took about 20 seconds, so 500 could take over 30 minutes at the same rate.
-  - Use `yf.download` with a list of symbols instead of one request each. Measure time and failures
-    on about 200 symbols before adding any threads.
+- [x] **P1.6 Download prices in batches** (2026-12-22): both scans download missing prices with
+  `yf.download`, 100 stocks per request, before scanning. Measured on 50 Nifty stocks: a full run took
+  74 s with nothing saved and 35 s the next time (company info fetched again, statements and prices
+  reused). Company info is now the slowest part, about 0.5 s per stock; no threads added yet.
 
 - [ ] **P1.7 Alert when Yahoo changes its data (S)** `[idea]`
   - P0.2 went unnoticed because nothing checked the format. Add a separate live check, outside the

@@ -60,7 +60,7 @@ equity-project/
 ├── tests/              # Unit tests
 ├── data/               # Processed Excel outputs
 ├── logs/               # Application logs
-├── temp/               # Uploaded CSVs and cached price history
+├── temp/               # Uploaded CSVs, saved prices and saved financial statements
 ├── docs/               # Documentation
 ├── scripts/run.bat     # Windows launcher script
 ├── sample_stocks.csv   # Sample input CSV
@@ -88,6 +88,7 @@ Key configuration lives in [src/config.py](src/config.py):
 - `F1_MCAP_THRESHOLD`: Minimum market cap for F-Score scoring (default `50e9`, in the listing's currency; override with the `F1_MCAP_THRESHOLD` env var)
 - `DEFAULT_SYMBOL_SUFFIX`: Added to symbols without one (default `.NS`; set to empty to add none)
 - `INFO_MAX_AGE_HOURS`: Step 0 re-fetches company info older than this (default `24`)
+- `STATEMENTS_MAX_AGE_DAYS`: Financial statements are downloaded again after this many days (default `7`)
 - `MCAP_THRESHOLD_SMALL` / `MCAP_THRESHOLD_MID` / `MCAP_THRESHOLD_LARGE`: Market cap thresholds
 - `PROCESS_DATA_FILE_PATH`: Output workbook path (`data/processed_data.xlsx`)
 

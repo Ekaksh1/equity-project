@@ -1,16 +1,45 @@
 import time
+from pathlib import Path
 from datetime import datetime, timedelta
 from datetime import time as day_time
-from functools import lru_cache
-from typing import Any, Optional
+from typing import Any, Callable, Iterable, Optional, TypeVar
 
 import pandas as pd
 import yfinance as yf
+from yfinance.exceptions import YFRateLimitError
 
-from src.config import F_SCORE_MIN_KNOWN_SIGNALS, FILE_DIR, get_logger
+from src.config import F_SCORE_MIN_KNOWN_SIGNALS, FILE_DIR, STATEMENTS_MAX_AGE_DAYS, get_logger
 from src.utils import api_rate_limiter, validate_stock_symbol, yahoo_symbol
 
 logger = get_logger(__name__)
+
+# yfinance retries dropped connections itself once this is set; it is 0 by default.
+yf.config.network.retries = 2
+# After Yahoo says "too many requests", wait this many seconds before each new try.
+RATE_LIMIT_WAITS: tuple[int, ...] = (10, 30, 90)
+PRICE_BATCH_SIZE = 100
+T = TypeVar("T")
+
+
+class YahooRateLimited(RuntimeError):
+    """Yahoo kept refusing requests. Stops the run instead of failing every stock."""
+
+
+def call_yahoo(fetch: Callable[[], T], what: str) -> T:
+    """Call Yahoo, spacing requests out and waiting longer each time it limits us."""
+    for attempt in range(len(RATE_LIMIT_WAITS) + 1):
+        api_rate_limiter.wait_if_needed()
+        try:
+            return fetch()
+        except YFRateLimitError:
+            if attempt == len(RATE_LIMIT_WAITS):
+                break
+            wait = RATE_LIMIT_WAITS[attempt]
+            logger.warning(f"Yahoo is limiting requests ({what}); trying again in {wait} s")
+            time.sleep(wait)
+    raise YahooRateLimited(
+        "Yahoo Finance is refusing requests because too many were sent. Wait an hour or so, then run again."
+    )
 
 OHLCV_CACHE_TTL_SECONDS: int = 86400
 # A day's price bar is final once the exchange has closed and Yahoo has caught up.
@@ -72,6 +101,74 @@ def completed_bars(hist: pd.DataFrame) -> pd.DataFrame:
     return hist
 
 
+def price_cache_file(symbol: str, years_ago: int = 1) -> Path:
+    cache_dir = FILE_DIR / "ohlcv_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir / f"{symbol}_{years_ago}y.pkl"
+
+
+def _timezone_for(symbol: str) -> Optional[str]:
+    return next((tz for suffix, tz in SUFFIX_TIMEZONES.items() if symbol.endswith(suffix)), None)
+
+
+def price_cache_is_current(symbol: str, saved_at: float) -> bool:
+    """Reuse saved prices for up to a day, but not past the next final daily bar."""
+    if time.time() - saved_at >= OHLCV_CACHE_TTL_SECONDS:
+        return False
+    tz = _timezone_for(symbol)
+    return tz is None or saved_at >= last_final_moment(tz).timestamp()
+
+
+def prefetch_prices(symbols: Iterable[str], years_ago: int = 1) -> int:
+    """Download prices for many stocks in a few requests and save them for get_historical_data.
+
+    Stocks with current saved prices are skipped. Returns how many were saved. Stocks the
+    batch misses are fetched one at a time later, as before.
+    """
+    wanted = []
+    for symbol in dict.fromkeys(symbols):
+        cache_file = price_cache_file(symbol, years_ago)
+        if not (cache_file.exists() and price_cache_is_current(symbol, cache_file.stat().st_mtime)):
+            wanted.append(symbol)
+    saved = 0
+    for start in range(0, len(wanted), PRICE_BATCH_SIZE):
+        batch = wanted[start:start + PRICE_BATCH_SIZE]
+        names = {yahoo_symbol(s): s for s in batch}
+        try:
+            data = call_yahoo(lambda: yf.download(
+                list(names), period=f"{years_ago}y", group_by="ticker", auto_adjust=True,
+                threads=True, progress=False,
+            ), f"prices for {len(batch)} stocks")
+        except YahooRateLimited:
+            raise
+        except Exception as e:
+            logger.warning(f"Batch price download failed, fetching one at a time instead: {e}")
+            continue
+        if data is None or data.empty:
+            continue
+        for name, symbol in names.items():
+            if isinstance(data.columns, pd.MultiIndex):
+                if name not in data.columns.get_level_values(0):
+                    continue
+                hist = data[name]
+            else:
+                hist = data
+            hist = hist.dropna(how="all")
+            if hist.empty or "Close" not in hist:
+                continue
+            tz = _timezone_for(symbol)
+            if tz and hist.index.tz is None:
+                hist = hist.tz_localize(tz)  # batch downloads come without a time zone
+            try:
+                hist.to_pickle(price_cache_file(symbol, years_ago))
+                saved += 1
+            except Exception as e:
+                logger.warning(f"Could not save prices for {symbol}: {e}")
+    if wanted:
+        logger.info(f"Downloaded prices for {saved} of {len(wanted)} stocks in batches")
+    return saved
+
+
 def _billions(value: Optional[float]) -> Optional[float]:
     return None if value is None else value / 1e9
 
@@ -121,10 +218,8 @@ class EquityTicker:
 
     def _fetch_data(self) -> None:
         try:
-            api_rate_limiter.wait_if_needed()
             ticker = yf.Ticker(yahoo_symbol(self.symbol))
-            info = getattr(ticker, "get_info", None) or getattr(ticker, "info", None)
-            info = info() if callable(info) else info
+            info = call_yahoo(ticker.get_info, f"company info for {self.symbol}")
             if not info:
                 self.fetch_error = "Yahoo returned no data"
                 logger.warning(f"No data found for symbol: {self.symbol}")
@@ -142,6 +237,8 @@ class EquityTicker:
             if self.name is None and self.market_capitalization is None and self.current_price is None:
                 self.fetch_error = "Yahoo returned no company data (check the symbol)"
                 logger.warning(f"No company data for symbol: {self.symbol}")
+        except YahooRateLimited:
+            raise
         except (KeyError, ValueError) as e:
             self.fetch_error = str(e) or type(e).__name__
             logger.warning(f"Incomplete data for {self.symbol}: {e}")
@@ -152,18 +249,15 @@ class EquityTicker:
     def get_historical_data(self, years_ago: int = 1) -> pd.DataFrame:
         # Pickle keeps the DatetimeIndex and dtypes and needs no extra dependency
         # (parquet would require pyarrow/fastparquet, which aren't installed).
-        cache_dir = FILE_DIR / "ohlcv_cache"
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        cache_file = cache_dir / f"{self.symbol}_{years_ago}y.pkl"
+        cache_file = price_cache_file(self.symbol, years_ago)
         try:
             if cache_file.exists() and self._cache_is_current(cache_file.stat().st_mtime):
                 return completed_bars(pd.read_pickle(cache_file))
         except Exception as e:
             logger.warning(f"Ignoring unreadable OHLCV cache for {self.symbol}: {e}")
         try:
-            api_rate_limiter.wait_if_needed()
             ticker = yf.Ticker(yahoo_symbol(self.symbol))
-            hist = ticker.history(period=f"{years_ago}y")
+            hist = call_yahoo(lambda: ticker.history(period=f"{years_ago}y"), f"prices for {self.symbol}")
             if hist is None:
                 hist = pd.DataFrame()
             if not hist.empty:
@@ -172,16 +266,14 @@ class EquityTicker:
                 except Exception as e:
                     logger.warning(f"Could not write OHLCV cache for {self.symbol}: {e}")
             return completed_bars(hist)
+        except YahooRateLimited:
+            raise
         except Exception as e:
             logger.error(f"Error fetching historical data for {self.symbol}: {e}")
             return pd.DataFrame()
 
     def _cache_is_current(self, saved_at: float) -> bool:
-        """Reuse saved prices for up to a day, but not past the next final daily bar."""
-        if time.time() - saved_at >= OHLCV_CACHE_TTL_SECONDS:
-            return False
-        tz = next((tz for suffix, tz in SUFFIX_TIMEZONES.items() if self.symbol.endswith(suffix)), None)
-        return tz is None or saved_at >= last_final_moment(tz).timestamp()
+        return price_cache_is_current(self.symbol, saved_at)
 
     def is_valid(self) -> bool:
         return bool(self.symbol and validate_stock_symbol(self.symbol))
@@ -218,21 +310,31 @@ class FundamentalAnalysis:
         self._calculate_f_score()
 
     @staticmethod
-    @lru_cache(maxsize=32)
     def _fetch_financial_data(symbol: str) -> dict[str, Any]:
+        """Annual statements, reused from disk for STATEMENTS_MAX_AGE_DAYS."""
+        cache_file = FILE_DIR / "statements_cache" / f"{symbol}.pkl"
         try:
-            api_rate_limiter.wait_if_needed()
+            if cache_file.exists() and time.time() - cache_file.stat().st_mtime < STATEMENTS_MAX_AGE_DAYS * 86400:
+                return pd.read_pickle(cache_file)
+        except Exception as e:
+            logger.warning(f"Ignoring unreadable statements cache for {symbol}: {e}")
+        try:
             ticker = yf.Ticker(yahoo_symbol(symbol))
-            financials = ticker.financials
-            balance_sheet = ticker.balance_sheet
-            cash_flow = ticker.cashflow
-            if financials.empty or balance_sheet.empty or cash_flow.empty:
+            data = call_yahoo(lambda: {
+                "financials": ticker.financials,
+                "balance_sheet": ticker.balance_sheet,
+                "cash_flow": ticker.cashflow,
+            }, f"statements for {symbol}")
+            if any(frame.empty for frame in data.values()):
                 raise ValueError(f"Incomplete financial data for {symbol}")
-            return {
-                "financials": financials,
-                "balance_sheet": balance_sheet,
-                "cash_flow": cash_flow,
-            }
+            try:
+                cache_file.parent.mkdir(parents=True, exist_ok=True)
+                pd.to_pickle(data, cache_file)
+            except Exception as e:
+                logger.warning(f"Could not save statements for {symbol}: {e}")
+            return data
+        except YahooRateLimited:
+            raise
         except Exception as e:
             logger.error(f"Error fetching financial data for {symbol}: {e}")
             raise
