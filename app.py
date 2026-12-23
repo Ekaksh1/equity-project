@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from nicegui import ui
+from nicegui import app, ui
 
-from src import history
+from src import history, theme
 from src.config import FILE_DIR, PROCESS_DATA_FILE_PATH, get_logger
 from src.results_page import results_page
 from src.backtest_page import backtest_page
@@ -22,6 +22,7 @@ def run_app(**kwargs):
     except Exception as e:
         logger.error(f"Could not start the run history: {e}")
 
+    app.add_static_files(theme.FONT_URL, theme.FONT_DIR)
     ui.page("/")(home)
     ui.page("/dashboard")(home)
     ui.page("/classic")(home)
@@ -31,7 +32,7 @@ def run_app(**kwargs):
     ui.page("/track")(track_page)
     ui.page("/backtest")(backtest_page)
 
-    defaults = {"title": "Equity Analysis Dashboard", "port": 8081, "host": "127.0.0.1", "favicon": "📊", "dark": False, "show": True, "reload": False}
+    defaults = {"title": "Equity Analysis Dashboard", "port": 8081, "host": "127.0.0.1", "favicon": "📊", "dark": True, "show": True, "reload": False}
     defaults.update(kwargs)
     try:
         ui.run(**defaults)

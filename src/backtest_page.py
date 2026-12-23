@@ -4,14 +4,14 @@ from typing import Any
 
 from nicegui import run, ui
 
-from src import backtest, stock_lists
+from src import backtest, stock_lists, theme
 from src.config import get_logger
 from src.results import GRID, INK, MUTED
 from src.ui import modern_navbar, setup_global_styles
 
 logger = get_logger(__name__)
 
-AHEAD, BEHIND = "#257de0", "#f47230"  # diverging pair: above or below the Nifty 50
+AHEAD, BEHIND = theme.COLOURS["up"], theme.COLOURS["down"]  # above or below the Nifty 50; bars also sit above or below zero with a signed label
 HOLDS = {5: "5 sessions (a week)", 20: "20 sessions (a month)", 60: "60 sessions (a quarter)"}
 
 

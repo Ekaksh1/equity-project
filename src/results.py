@@ -21,8 +21,10 @@ TEXT_COLUMNS = ["symbol", "name", "sector", "industry", F_SCORE_STATUS_COLUMN]
 SWING_SHEET = "Swings_5"
 
 # Chart colours: a colourblind-safe set, always used for the same line.
-PRICE_COLOR, SMA20_COLOR, SMA50_COLOR, EMA20_COLOR = "#257de0", "#f47230", "#00b894", "#f2a600"
-INK, MUTED, GRID, VOLUME_COLOR = "#191919", "#666666", "#ececec", "#b8bcc4"
+# Chart colours for the dark grey page (#2A2A2C); each line is at least 5:1 against it (see src/theme.py).
+PRICE_COLOR, SMA20_COLOR, SMA50_COLOR, EMA20_COLOR = "#6AA8F0", "#F28C5B", "#3CC8A0", "#F2B640"
+INK, MUTED, GRID, VOLUME_COLOR = "#DEDEE0", "#A3A3A8", "#3E3E42", "#5A5A60"
+SURFACE = "#2A2A2C"
 
 
 def load_results() -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -182,7 +184,7 @@ def chart_options(hist: pd.DataFrame, swings: pd.DataFrame, support: float, resi
         points = [[str(d)[:10], round(float(p), 2)] for d, p in zip(rows["Date"], rows["Swing Price"])]
         series.append({
             "name": name, "type": "scatter", "symbol": shape, "symbolSize": 10,
-            "itemStyle": {"color": INK, "borderColor": "#ffffff", "borderWidth": 1},
+            "itemStyle": {"color": INK, "borderColor": SURFACE, "borderWidth": 1},
             "data": [p for p in points if p[0] in known],
         })
     series.append({
@@ -279,7 +281,7 @@ def bar_options(
         "series": [{
             "type": "bar", "data": data, "barMaxWidth": 24, "cursor": "pointer" if clickable else "default",
             "itemStyle": {"color": PRICE_COLOR, "borderRadius": [0, 4, 4, 0] if horizontal else [4, 4, 0, 0]},
-            "emphasis": {"itemStyle": {"color": "#1b64be"}},
+            "emphasis": {"itemStyle": {"color": "#9CC6F5"}},
             "label": {"show": True, "position": "right" if horizontal else "top", "color": INK},
         }],
     }

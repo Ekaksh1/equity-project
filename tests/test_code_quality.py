@@ -12,7 +12,7 @@ from pathlib import Path
 from src.config import PROJECT_ROOT
 
 TEXT_EXTENSIONS = {".py", ".md", ".toml", ".json", ".bat", ".csv", ".yml", ".yaml"}
-IGNORED_DIRS = {".git", ".venv", "__pycache__", "data", "logs", "temp", ".ruff_cache", ".pytest_cache"}
+IGNORED_DIRS = {".git", ".venv", "__pycache__", "data", "logs", "temp", ".ruff_cache", ".pytest_cache", ".superpowers"}
 
 
 def _iter_project_files(extensions: set[str] | None = None) -> list[Path]:

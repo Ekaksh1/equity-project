@@ -75,10 +75,38 @@ def _track(items: Iterable, desc: str, label: Callable[[Any], str] = str) -> Ite
         yield item
 
 
+def _lock_path() -> Path:
+    return Path(PROCESS_DATA_FILE_PATH).parent / ".run.lock"
+
+
+def run_lock_held() -> bool:
+    """Whether a run (this process's or another's, such as the daily run) holds the run lock now."""
+    path = _lock_path()
+    if not path.exists():
+        return False
+    try:
+        with open(path, "a+b") as handle:
+            handle.seek(0)
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(handle, fcntl.LOCK_UN)
+    except OSError:
+        return True
+    return False
+
+
 @contextmanager
 def _exclusive_run() -> Iterator[None]:
     """Allow one run at a time across processes. The system frees the lock if a run crashes."""
-    path = Path(PROCESS_DATA_FILE_PATH).parent / ".run.lock"
+    path = _lock_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a+b") as handle:
         handle.seek(0)
