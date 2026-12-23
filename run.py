@@ -14,7 +14,7 @@ STEP_NAMES = {0: "Step0", 1: "Step1", 2: "Step2", 3: "Step3"}
 
 def validate_project_structure() -> tuple[bool, list[str]]:
     missing = []
-    for d in ["src", "src/config.py", "src/models.py", "src/pipeline.py", "src/ui.py"]:
+    for d in ["src", "src/config.py", "src/models.py", "src/pipeline.py", "src/pages"]:
         if not (PROJECT_ROOT / d).exists():
             missing.append(f"Missing: {d}")
     return len(missing) == 0, missing

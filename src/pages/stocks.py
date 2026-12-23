@@ -113,7 +113,7 @@ class _StocksView:
         self.selected: Optional[str] = None
         sectors = sorted(df["sector"].dropna().unique())
 
-        with ui.element("div").classes("ledger-cols").style("grid-template-columns: minmax(0, 1fr) 360px"):
+        with ui.element("div").classes("ledger-cols stocks-cols"):
             with ui.column().classes("ledger-body"):
                 self.chips = ui.row().classes("items-center gap-2 flex-wrap")
                 with ui.row().classes("items-center gap-4 w-full flex-wrap"):
@@ -232,6 +232,9 @@ class _StocksView:
             return
         self.selected = symbol
         self.refresh()
+        # on a narrow window the panel sits under the table, so bring it into view
+        ui.run_javascript(f"if (window.innerWidth < 1000) document.getElementById('c{self.panel.id}')"
+                          "?.scrollIntoView({behavior: 'smooth', block: 'start'})")
         stock = self.df[self.df["symbol"] == symbol].iloc[0]
         self.panel.clear()
         with self.panel:

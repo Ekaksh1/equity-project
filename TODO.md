@@ -39,6 +39,7 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [x] P3.14 Watchlist with notes.
 - [x] P2.5 Track record of each breakout against the Nifty 50.
 - [x] P2.4 Honest backtest of the breakout rule.
+- [x] UI redesign: four simpler pages (Today, Stocks, Performance, Settings) in a dark grey theme.
 
 ## P0: Wrong results or broken features
 
@@ -194,8 +195,15 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [x] **P3.8 Dashboard summaries** (2026-12-22): graphs of the F-Score spread, stocks by sector (click a
   sector to open its stocks) and how often each signal passes. Still to do: a current breakouts list,
   and removing the cards these repeat.
-- [ ] **P3.9 Visual clean-up (M)**: consistent buttons, calmer colours, aligned digits, active page
-  highlight, mobile menu.
+- [x] **P3.9 Visual clean-up** (2026-12-23): done as part of the UI redesign below: one button
+  style, a dark grey theme, aligned digits, the active page underlined, and pages that stack on
+  narrow windows.
+- [x] **UI redesign** (2026-12-23): four pages instead of six, after looking at how Zerodha Kite,
+  Screener, Tickertape, TradingView, Simply Wall St, Stockopedia and Finviz lay theirs out. Today
+  (what changed, breakouts, top F-Scores, watchlist), Stocks (one table, quick filters, a side
+  panel with a one-line verdict and failing checks first), Performance (track record and
+  backtest tabs) and Settings (Advanced holds the rarer tools). Fonts are kept in the app; old
+  addresses redirect. Design: `docs/superpowers/specs/2026-12-23-ui-redesign-design.md`.
 - [x] **P3.11 Fix button icons** (2026-12-21): the font rule now applies to `body` only.
 - [x] **P3.12 Built-in stock lists** (2026-12-22): the Symbols page and `--list` pick a Nifty index
   (50, Next 50, 100, 200, 500, Midcap 150, Smallcap 250). Lists come from niftyindices.com, are saved
@@ -231,11 +239,10 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [x] **P4.6 Limit log size** (2026-12-23): the log is moved aside at start-up past 2 MB, keeping
   three old ones. Not a size-based handler, because Windows cannot rename a log another process
   has open. Tests now write their log to a throwaway folder.
-- [ ] **P4.7 Split `src/ui.py` (M)**: one file per page, while doing the P3 work.
+- [x] **P4.7 Split `src/ui.py`** (2026-12-23): replaced by one file per page in `src/pages/`.
 
 ## Not now
 
-- A full visual redesign: do the small clean-ups in P3.9 only, after stages 1 and 2.
 - User accounts, cloud hosting or a mobile app: settle P2.6 first.
 - Machine-learning predictions: P2.4 must first show there is something to improve.
 - Automatic trading: nothing here has been shown to make money.

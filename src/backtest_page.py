@@ -121,12 +121,6 @@ def backtest_tab() -> None:
     draw()
 
 
-def backtest_page() -> None:
-    """Old address: the backtest is now a tab on the Performance page."""
-    from src.pages.performance import performance_page
-    performance_page("backtest")
-
-
 def _stat(headline: str, detail: str) -> None:
     with ui.column().classes("gap-0"):
         ui.label(headline).classes("serif").style("font-size: 20px")

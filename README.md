@@ -2,6 +2,27 @@
 
 An equity screening and analysis application combining fundamental analysis (weighted Piotroski F-Score) with technical breakout and swing pattern detection using Yahoo Finance data.
 
+## Pages
+
+The app has four pages, in a dark grey theme with its fonts kept in `static/fonts/`, so it
+looks the same offline:
+
+- **Today** (`/`): when the last run was and when the next is, with **Run now**; what changed
+  since the run before; today's breakouts (new ones marked); the top F-Scores; your watchlist;
+  and the track record so far.
+- **Stocks** (`/stocks`): every stock in one table, with quick filters (All, Breakouts,
+  F-Score 70+, Watching), search, a sector filter and more filters folded away. Click a stock
+  to open it on the right: a one-line verdict, the price chart, its figures, failing checks
+  first, and the watch button with your note. Download CSV or Excel from here.
+- **Performance** (`/performance`): the track record of real breakouts and the backtest, as
+  two tabs (`/performance?tab=backtest` opens the second).
+- **Settings** (`/settings`): the stock list, the daily run, the Yahoo data check and run
+  history. Running one step, uploading a CSV, downloading or clearing all results and the
+  log sit under **Advanced**.
+
+Old addresses (`/dashboard`, `/results`, `/track`, `/backtest`, `/symbols`, `/pipeline`) still
+work and go to the new page.
+
 ## Quick Start
 
 ### Prerequisites
@@ -57,13 +78,16 @@ equity-project/
 │   ├── data_check.py   # Weekly check that Yahoo still sends the fields the app reads
 │   ├── backtest.py     # Backtest of the breakout rule on past prices
 │   ├── track.py        # Track record of breakout signals against the Nifty 50
-│   ├── track_page.py   # The Track record page
+│   ├── track_page.py   # The Track record tab
+│   ├── backtest_page.py # The Backtest tab
+│   ├── theme.py        # Colours, fonts, page frame and chart styling
+│   ├── views.py        # Wording and filters the pages share (verdicts, run line)
 │   ├── pipeline.py     # 4-step analysis pipeline (gather, F1, breakouts, swings)
 │   ├── utils.py        # CSV/Excel I/O, validation, and rate limiting
 │   ├── runner.py       # Background runs with progress for the dashboard
 │   ├── results.py      # Results filtering and chart data
-│   ├── results_page.py # Results table and stock details
-│   └── ui.py           # Other pages and shared components
+│   └── pages/          # Today, Stocks, Performance and Settings
+├── static/fonts/       # Newsreader and Public Sans (SIL Open Font License)
 ├── tests/              # Unit tests
 ├── data/               # Processed Excel outputs
 ├── logs/               # Application logs
@@ -78,19 +102,19 @@ equity-project/
 
 Every run is saved to `data/history.db`, with the date, settings, result and each stock's
 score, signals, price, breakout and swing levels. The workbook `data/processed_data.xlsx` still
-holds the latest results. The Pipeline page lists past runs, and the top of the dashboard shows what changed
+holds the latest results. Settings lists past runs, and the Today page shows what changed
 since the run before: new and ended breakouts, F-Score changes and the signals behind them.
 
 ## Watchlist
 
-Open a stock on the Results page and click Watch, with a note of why. Watched stocks come
-first on the dashboard with their latest price, F-Score, breakout and your note; they carry a
-star on the Results page (filter with "Watched only") and in "What changed". The watchlist is
+Open a stock on the Stocks page and click Watch, with a note of why. Watched stocks are listed
+on the Today page with their latest price, day's change and your note, and come first in its
+breakouts; they carry a star on the Stocks page (the Watching filter). The watchlist is
 kept in `data/history.db`, so clearing the results never removes it.
 
 ## Track record
 
-Every breakout is recorded at the first run that finds it, and the Track record page shows
+Every breakout is recorded at the first run that finds it, and the Track record tab on Performance shows
 what it did next. Each is bought at the first open after it was found (the next session's
 open, or that day's open if the run was before 09:15 IST) and measured at the close 5, 20 and
 60 sessions later, next to the Nifty 50 over the same days. Returns are before costs and
@@ -98,7 +122,7 @@ taxes, and are updated after every run. Breakouts are dated by the price bar tha
 
 ## Daily automatic run
 
-Turn it on from the Pipeline page, or with `python run.py --install-schedule`
+Turn it on from Settings, or with `python run.py --install-schedule`
 (`--remove-schedule` turns it off). Windows Task Scheduler then starts
 `run.py --mode scheduled` on weekdays at 16:15 India time, every hour until 22:15, and
 after you sign in. Each start runs a full analysis of the chosen list only if none has
@@ -108,7 +132,7 @@ or start. Scheduled runs appear in the run history with the source "schedule".
 
 ### Backtest
 
-The Backtest page (or `python run.py --mode backtest --list nifty100 --hold 20`) tests the
+The Backtest tab on Performance (or `python run.py --mode backtest --list nifty100 --hold 20`) tests the
 Classic Breakout rule on daily prices since 2016. Each signal is bought at the next day's open
 and sold at the close a set number of sessions later, with 0.10% cost each way, and compared
 with the Nifty 50 over the same days. Try ideas on 2016-2022 only; 2023 onwards is kept aside
@@ -120,14 +144,14 @@ flatters the result), and there is no F-Score filter, because Yahoo has too few 
 statements.
 
 Once a week the daily run also checks that Yahoo still sends every field and statement row
-the scores use, for TCS, Maruti and HDFC Bank; the result is on the Pipeline page, and
+the scores use, for TCS, Maruti and HDFC Bank; the result is on Settings, and
 `python run.py --mode check-data` runs it on demand. The log (`logs/equity_analysis.log`) is
 moved aside at start-up once it passes 2 MB, keeping the last three.
 
 ## Symbols
 
-Pick a Nifty index on the Symbols page (Nifty 50, Next 50, 100, 200, 500, Midcap 150 or
-Smallcap 250), or upload your own CSV. Index lists are downloaded from NSE's niftyindices.com,
+Pick a Nifty index on Settings (Nifty 50, Next 50, 100, 200, 500, Midcap 150 or
+Smallcap 250), or upload your own CSV under Advanced. Index lists are downloaded from NSE's niftyindices.com,
 saved in `temp/`, and downloaded again when chosen once they are a month old. Runs use the list
 chosen last (saved in `temp/current_list.json`), and the results hold only the stocks on it; earlier results stay in the run history.
 

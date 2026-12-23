@@ -1,16 +1,44 @@
 from pathlib import Path
 
+from fastapi import Request
+from fastapi.responses import RedirectResponse
 from nicegui import app, ui
 
 from src import history, theme
 from src.config import FILE_DIR, PROCESS_DATA_FILE_PATH, get_logger
-from src.results_page import results_page
-from src.backtest_page import backtest_page
-from src.track_page import track_page
-from src.ui import home, pipeline_page, symbols_page
+from src.pages.performance import performance_page
+from src.pages.settings import settings_page
+from src.pages.stocks import stocks_page
+from src.pages.today import today_page
 from src.utils import cleanup_old_uploads
 
 logger = get_logger(__name__)
+
+PAGES = {"/": today_page, "/stocks": stocks_page, "/performance": performance_page, "/settings": settings_page}
+REDIRECTS = {  # old addresses, so bookmarks and links still work
+    "/dashboard": "/", "/classic": "/",
+    "/results": "/stocks",
+    "/track": "/performance", "/backtest": "/performance?tab=backtest",
+    "/symbols": "/settings", "/pipeline": "/settings",
+}
+
+
+def redirect_target(old: str, query: str) -> str:
+    """Where an old address goes, keeping its query (?stock=INFY.NS)."""
+    new = REDIRECTS[old]
+    if not query:
+        return new
+    return f"{new}{'&' if '?' in new else '?'}{query}"
+
+
+def register_pages() -> None:
+    app.add_static_files(theme.FONT_URL, theme.FONT_DIR)
+    for path, page in PAGES.items():
+        ui.page(path)(page)
+    for old in REDIRECTS:
+        async def go(request: Request, old: str = old) -> RedirectResponse:
+            return RedirectResponse(redirect_target(old, request.url.query), status_code=307)
+        app.get(old, include_in_schema=False)(go)
 
 
 def run_app(**kwargs):
@@ -22,15 +50,7 @@ def run_app(**kwargs):
     except Exception as e:
         logger.error(f"Could not start the run history: {e}")
 
-    app.add_static_files(theme.FONT_URL, theme.FONT_DIR)
-    ui.page("/")(home)
-    ui.page("/dashboard")(home)
-    ui.page("/classic")(home)
-    ui.page("/results")(results_page)
-    ui.page("/pipeline")(pipeline_page)
-    ui.page("/symbols")(symbols_page)
-    ui.page("/track")(track_page)
-    ui.page("/backtest")(backtest_page)
+    register_pages()
 
     defaults = {"title": "Equity Analysis Dashboard", "port": 8081, "host": "127.0.0.1", "favicon": "📊", "dark": True, "show": True, "reload": False}
     defaults.update(kwargs)

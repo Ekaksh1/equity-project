@@ -12,7 +12,8 @@ import pandas as pd
 from nicegui.elements.upload_files import SmallFileUpload
 from nicegui.events import UploadEventArguments
 
-from src import models, ui, utils
+from src import models, utils
+from src.pages import settings as ui
 from src.models import EquityTicker, completed_bars, last_final_moment
 from src.results import currency_for, format_market_cap
 from src.utils import normalize_stock_symbol, safe_read_csv, validate_stock_symbol, yahoo_symbol
@@ -65,7 +66,7 @@ class TestSymbols(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as tmp, patch.object(ui, "ui") as fake_ui, \
                 patch.object(ui, "FILE_DIR", Path(tmp)), patch.object(ui, "set_uploaded_file_path") as set_path:
-            asyncio.run(ui._handle_popup_upload(event, MagicMock()))
+            asyncio.run(ui._handle_upload(event, MagicMock()))
             saved = safe_read_csv(set_path.call_args.args[0])["SYMBOL"].tolist()
         self.assertEqual(saved, ["M&M.NS", "TCS.NS"])
         message = fake_ui.notify.call_args

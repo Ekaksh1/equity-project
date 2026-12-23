@@ -94,12 +94,6 @@ def track_tab() -> None:
     draw()
 
 
-def track_page() -> None:
-    """Old address: the track record is now a tab on the Performance page."""
-    from src.pages.performance import performance_page
-    performance_page("track")
-
-
 def _summary(table: pd.DataFrame) -> None:
     with ui.column().classes("ledger-section"):
         ui.html("<h3>Against the Nifty 50</h3>", sanitize=False)

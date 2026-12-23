@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from src import pipeline, results, runner, utils
-from src import ui as ui_module
+from src.pages import stocks as stocks_page
 from src.models import EquityTicker
 from src.utils import FileHandlingError, safe_read_excel, safe_write_excel
 
@@ -176,9 +176,9 @@ class TestResults(WorkbookTest):
         self.assertEqual(by_name["Swing low"]["data"][0], ["2026-10-01", 2300.0])
 
     def test_download_files_open_and_leave_out_internal_columns(self):
-        with patch.object(ui_module.ui, "download") as download:
-            ui_module._download_csv(self.df)
-            ui_module._download_excel(self.df)
+        with patch.object(stocks_page.ui, "download") as download:
+            stocks_page._download(self.df, "csv")
+            stocks_page._download(self.df, "excel")
         (csv, csv_name), (xlsx, xlsx_name) = (call.args for call in download.call_args_list)
         self.assertTrue(csv_name.endswith(".csv") and xlsx_name.endswith(".xlsx"))
         for frame in (pd.read_csv(BytesIO(csv)), pd.read_excel(BytesIO(xlsx))):
