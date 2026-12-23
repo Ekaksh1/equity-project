@@ -92,7 +92,7 @@ or start. Scheduled runs appear in the run history with the source "schedule".
 Pick a Nifty index on the Symbols page (Nifty 50, Next 50, 100, 200, 500, Midcap 150 or
 Smallcap 250), or upload your own CSV. Index lists are downloaded from NSE's niftyindices.com,
 saved in `temp/`, and downloaded again when chosen once they are a month old. Runs use the list
-chosen last, and the results hold only the stocks on it; earlier results stay in the run history.
+chosen last (saved in `temp/current_list.json`), and the results hold only the stocks on it; earlier results stay in the run history.
 
 In your own CSV, write NSE symbols as they appear on the exchange, such as `RELIANCE`, `M&M` or `BAJAJ-AUTO`;
 `.NS` is added for you. Use `RELIANCE.BO` for BSE and `AAPL.US` for US stocks.

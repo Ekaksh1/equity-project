@@ -1,7 +1,9 @@
 """Tests for the built-in Nifty lists and results that follow the chosen list (no network)."""
 
 import json
+import os
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -89,15 +91,36 @@ class TestUse(ListTest):
         with self.fake_fetch(OSError("offline")), self.assertRaises(ConnectionError):
             stock_lists.use("nifty100")  # nothing saved to fall back on
 
-    def test_the_chosen_list_is_the_newest_file_after_a_restart(self):
+    def test_the_choice_survives_a_restart_even_if_another_file_is_newer(self):
         with self.fake_fetch():
-            stock_lists.use("nifty50")
-        upload = self.folder / "symbols_20261222_mine.csv"
-        upload.write_text("SYMBOL\nTCS.NS\n")
-        with self.fake_fetch():
-            info, _ = stock_lists.use("nifty50")  # choosing it again makes it the newest
-        with patch.object(config, "_current_uploaded_file", None):
+            info, _ = stock_lists.use("nifty50")
+        newer = self.folder / "symbols_niftynext50.csv"
+        newer.write_text("SYMBOL\nTCS.NS\n")
+        later = time.time() + 60
+        os.utime(newer, (later, later))  # e.g. OneDrive or a copy reset the file times
+        with patch.object(config, "_current_uploaded_file", None):  # a restart forgets memory
             self.assertEqual(config.get_current_csv_file(), info.path)
+        self.assertEqual(json.loads((self.folder / "current_list.json").read_text())["path"], "symbols_nifty50.csv")
+
+    def test_a_deleted_choice_falls_back_to_the_newest_file(self):
+        with self.fake_fetch():
+            info, _ = stock_lists.use("nifty50")
+        other = self.folder / "symbols_20261222_mine.csv"
+        other.write_text("SYMBOL\nTCS.NS\n")
+        info.path.unlink()
+        with patch.object(config, "_current_uploaded_file", None):
+            self.assertEqual(config.get_current_csv_file(), other)
+
+    def test_a_file_outside_temp_is_saved_in_full(self):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        mine = Path(outside.name) / "mine.csv"
+        mine.write_text("SYMBOL\nTCS.NS\n")
+        config.set_uploaded_file_path(mine)
+        with patch.object(config, "_current_uploaded_file", None):
+            self.assertEqual(config.get_current_csv_file().resolve(), mine.resolve())
+        config.set_uploaded_file_path(None)
+        self.assertFalse((self.folder / "current_list.json").exists())
 
     def test_describe_tells_lists_from_uploads(self):
         upload = self.folder / "symbols_20261222_mine.csv"

@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 from datetime import datetime, timezone
@@ -49,20 +50,45 @@ def init_project_dirs() -> None:
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _choice_file() -> Path:
+    return FILE_DIR / "current_list.json"
+
+
+def _saved_choice() -> Optional[Path]:
+    """The symbols file chosen last, as saved on disk, if it still exists."""
+    try:
+        path = Path(json.loads(_choice_file().read_text(encoding="utf-8"))["path"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not path.is_absolute():
+        path = FILE_DIR / path
+    return path if path.is_file() else None
+
+
 def set_uploaded_file_path(file_path: Optional[Union[str, Path]]) -> None:
+    """Choose the symbols file runs use. The choice is saved, so it survives restarts."""
     global _current_uploaded_file
     if not file_path:
         _current_uploaded_file = None
+        _choice_file().unlink(missing_ok=True)
         return
     path = Path(file_path)
-    if path.exists() and path.is_file():
-        _current_uploaded_file = path
-    else:
+    if not (path.exists() and path.is_file()):
         raise FileNotFoundError(f"Uploaded file does not exist: {file_path}")
+    _current_uploaded_file = path
+    # Inside temp/ only the name is kept, so the folder can move.
+    stored = path.name if path.resolve().parent == FILE_DIR.resolve() else str(path.resolve())
+    try:
+        FILE_DIR.mkdir(parents=True, exist_ok=True)
+        _choice_file().write_text(json.dumps({"path": stored}), encoding="utf-8")
+    except OSError:
+        logging.getLogger(__name__).warning(f"Could not save the chosen list {path.name}")
 
 
 def get_uploaded_file_path() -> Optional[Path]:
-    return _current_uploaded_file
+    if _current_uploaded_file and _current_uploaded_file.exists():
+        return _current_uploaded_file
+    return _saved_choice()
 
 
 def get_most_recent_uploaded_file() -> Optional[Path]:
@@ -73,9 +99,8 @@ def get_most_recent_uploaded_file() -> Optional[Path]:
 
 
 def get_current_csv_file() -> Optional[Path]:
-    if _current_uploaded_file and _current_uploaded_file.exists():
-        return _current_uploaded_file
-    return get_most_recent_uploaded_file()
+    """The list chosen last; before anything is chosen, the newest symbols file."""
+    return get_uploaded_file_path() or get_most_recent_uploaded_file()
 
 
 def get_latest_financial_year(date: Optional[datetime] = None) -> int:

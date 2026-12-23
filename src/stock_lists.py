@@ -1,7 +1,7 @@
 """Built-in stock lists: NSE's Nifty indices, downloaded from niftyindices.com.
 
 A chosen list is saved as temp/symbols_<key>.csv, the same kind of file an upload makes,
-so the rest of the app reads it unchanged. The newest symbols file is the one a run uses.
+so the rest of the app reads it unchanged. The choice is saved in temp/current_list.json.
 """
 
 import io
@@ -128,7 +128,6 @@ def use(key: str, refresh: bool = False) -> tuple[ListInfo, Optional[str]]:
             logger.warning(f"Keeping the saved {LISTS[key]} list: {e}")
             when = f" from {info.downloaded_at:%d %b %Y}" if info.downloaded_at else ""
             warning = f"Could not refresh the {LISTS[key]} list, so using the saved copy{when}. {e}"
-    os.utime(info.path)  # the newest symbols file is the one runs use
     set_uploaded_file_path(info.path)
     return info, warning
 
