@@ -16,7 +16,7 @@ import pandas as pd
 from src.config import DATA_DIR
 
 DB_PATH: Path = DATA_DIR / "history.db"
-SCHEMA_VERSION = 2  # 2 added signals
+SCHEMA_VERSION = 3  # 2 added signals, 3 the watchlist
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS run_stocks (
     support REAL,
     resistance REAL,
     PRIMARY KEY (run_id, symbol)
+);
+CREATE TABLE IF NOT EXISTS watchlist (  -- yours: never cleared with the results
+    symbol TEXT PRIMARY KEY,
+    note TEXT NOT NULL DEFAULT '',
+    added_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS signals (
     symbol TEXT NOT NULL,
@@ -260,3 +266,32 @@ def save_signal_returns(symbol: str, signal_date: str, kind: str, values: dict[s
             "WHERE symbol = ? AND signal_date = ? AND kind = ?",
             [values[c] for c in columns] + [_now(), symbol, signal_date, kind],
         )
+
+
+def watchlist(db_path: Optional[Union[str, Path]] = None) -> pd.DataFrame:
+    """Watched stocks, most recently starred first."""
+    init_schema(db_path)
+    with get_connection(db_path) as conn:
+        return pd.read_sql_query("SELECT * FROM watchlist ORDER BY added_at DESC, symbol", conn)
+
+
+def watched_symbols(db_path: Optional[Union[str, Path]] = None) -> set[str]:
+    return set(watchlist(db_path)["symbol"])
+
+
+def watch(symbol: str, note: str = "", db_path: Optional[Union[str, Path]] = None) -> None:
+    """Star a stock, or change its note if already starred."""
+    init_schema(db_path)
+    now = _now()
+    with get_connection(db_path) as conn:
+        conn.execute(
+            "INSERT INTO watchlist (symbol, note, added_at, updated_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(symbol) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at",
+            (symbol, (note or "").strip(), now, now),
+        )
+
+
+def unwatch(symbol: str, db_path: Optional[Union[str, Path]] = None) -> None:
+    init_schema(db_path)
+    with get_connection(db_path) as conn:
+        conn.execute("DELETE FROM watchlist WHERE symbol = ?", (symbol,))

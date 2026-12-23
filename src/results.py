@@ -46,10 +46,14 @@ def load_results() -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 def filter_results(
-    df: pd.DataFrame, query: str = "", sector: Optional[str] = None, breakouts_only: bool = False, min_score: float = 0
+    df: pd.DataFrame, query: str = "", sector: Optional[str] = None, breakouts_only: bool = False, min_score: float = 0,
+    watched: Optional[set[str]] = None,
 ) -> pd.DataFrame:
-    """Apply the results page filters. A minimum score above 0 hides stocks without a score."""
+    """Apply the results page filters. A minimum score above 0 hides stocks without a score.
+    Pass ``watched`` to keep only those symbols."""
     keep = pd.Series(True, index=df.index)
+    if watched is not None:
+        keep &= df["symbol"].isin(watched)
     query = (query or "").strip().lower()
     if query:
         text = df["symbol"].fillna("").astype(str) + " " + df["name"].fillna("").astype(str)
@@ -61,6 +65,28 @@ def filter_results(
     if min_score:
         keep &= df[PIOTROSKI_F1_SCORE_COLUMN] >= min_score
     return df[keep]
+
+
+def watchlist_rows(watchlist: pd.DataFrame, results: Optional[pd.DataFrame]) -> list[dict[str, Any]]:
+    """Each watched stock with its latest result; ``listed`` is False when it is not in the results."""
+    latest = results.set_index("symbol") if results is not None and not results.empty else pd.DataFrame()
+    rows = []
+    for item in watchlist.to_dict("records"):
+        symbol = item["symbol"]
+        listed = symbol in latest.index
+        r = latest.loc[symbol] if listed else {}
+        score = r.get(PIOTROSKI_F1_SCORE_COLUMN) if listed else None
+        price = r.get("current_price") if listed else None
+        rows.append({
+            "symbol": symbol,
+            "name": (r.get("name") if listed and pd.notna(r.get("name")) else "") or "",
+            "note": item.get("note") or "",
+            "listed": listed,
+            "price": None if price is None or pd.isna(price) else f"{currency_for(symbol)}{price:,.2f}",
+            "score": None if score is None or pd.isna(score) else f"{score:g}",
+            "breakout": bool(listed and r.get("breakout")),
+        })
+    return rows
 
 
 def currency_for(symbol: str) -> str:
@@ -78,7 +104,7 @@ def format_market_cap(value: Any, symbol: str) -> str:
     return f"₹{value / 1e7:,.0f} cr" if mark == "₹" else f"{mark}{value / 1e9:,.1f}B"
 
 
-def table_rows(df: pd.DataFrame) -> list[dict[str, Any]]:
+def table_rows(df: pd.DataFrame, watched: Optional[set[str]] = None) -> list[dict[str, Any]]:
     """Rows for the table. Numbers stay numbers so sorting works; missing values are None."""
     def number(value: Any, digits: int = 2) -> Optional[float]:
         return None if pd.isna(value) else round(float(value), digits)
@@ -87,6 +113,7 @@ def table_rows(df: pd.DataFrame) -> list[dict[str, Any]]:
     for _, r in df.iterrows():
         date = pd.to_datetime(r["Classic Breakout Date"], errors="coerce")
         rows.append({
+            "watched": 1 if watched and r["symbol"] in watched else 0,
             "symbol": r["symbol"],
             "name": r["name"] if pd.notna(r["name"]) else "",
             "sector": r["sector"] if pd.notna(r["sector"]) else "",

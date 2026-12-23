@@ -1,10 +1,11 @@
 """The results page: a filterable table of stocks, with a details view for each."""
 
-from typing import Optional
+from typing import Callable, Optional
 
 import pandas as pd
 from nicegui import run, ui
 
+from src import database
 from src.config import F_SCORE_STATUS_COLUMN, PIOTROSKI_F1_SCORE_COLUMN, PROCESS_DATA_FILE_PATH, get_logger
 from src.models import EquityTicker
 from src.results import (
@@ -36,6 +37,8 @@ def _columns() -> list[dict]:
         return {**col, **extra}
 
     return [
+        column("watched", "", **{":format": "v => v ? '\u2605' : ''", "classes": "text-amber-600 text-base",
+                                 "headerClasses": "w-6"}),
         column("symbol", "Symbol"),
         column("name", "Name", classes="max-w-40 truncate"),
         column("sector", "Sector"),
@@ -69,14 +72,23 @@ def results_page(sector: Optional[str] = None, stock: Optional[str] = None):
                 logger.error(f"Could not load results: {e}")
                 ui.label(f"Could not load the results: {e}").classes("text-white")
                 return
-            _results_card(df, swings, sector)
+            refresh = _results_card(df, swings, sector)
             if stock in set(df["symbol"]):
-                ui.timer(0.1, lambda: _open_details(df, swings, stock), once=True)
+                ui.timer(0.1, lambda: _open_details(df, swings, stock, refresh), once=True)
             elif stock:
                 ui.notify(f"{stock} is not in the latest results", color="warning")
 
 
-def _results_card(df: pd.DataFrame, swings: pd.DataFrame, start_sector: Optional[str] = None) -> None:
+def _watched() -> set[str]:
+    try:
+        return database.watched_symbols()
+    except Exception as e:
+        logger.error(f"Could not read the watchlist: {e}")
+        return set()
+
+
+def _results_card(df: pd.DataFrame, swings: pd.DataFrame, start_sector: Optional[str] = None) -> Callable[[], None]:
+    """The filters and table. Returns the function that redraws the table."""
     with ui.card().classes("glass-card rounded-2xl p-6 w-full"):
         with ui.row().classes("items-center gap-6 w-full"):
             query = ui.input("Search symbol or name").props("clearable dense").classes("w-56")
@@ -86,6 +98,7 @@ def _results_card(df: pd.DataFrame, swings: pd.DataFrame, start_sector: Optional
                 score_label = ui.label("Any F-Score").classes("text-xs text-gray-600")
                 min_score = ui.slider(min=0, max=100, step=5, value=0).props('aria-label="Minimum F-Score"')
             breakouts = ui.switch("Breakouts only")
+            watched_only = ui.switch("Watched only")
             ui.button("Clear", on_click=lambda: clear(), icon="filter_alt_off").props("flat")
         with ui.row().classes("items-center justify-between w-full"):
             count = ui.label().classes("text-sm text-gray-600")
@@ -96,27 +109,75 @@ def _results_card(df: pd.DataFrame, swings: pd.DataFrame, start_sector: Optional
         table = ui.table(columns=_columns(), rows=[], row_key="symbol", pagination={"rowsPerPage": 25, "sortBy": "score", "descending": True})
         table.classes("w-full cursor-pointer").props("flat bordered dense").style("font-variant-numeric: tabular-nums")
         table.props('no-data-label="No stocks match these filters"')
-        table.on("rowClick", lambda e: _open_details(df, swings, e.args[1]["symbol"]), [[], ["symbol"], None])
+        table.on("rowClick", lambda e: _open_details(df, swings, e.args[1]["symbol"], refresh), [[], ["symbol"], None])
         ui.label("Click a stock for its signals and price chart.").classes("text-sm text-gray-600")
 
+    watched: set[str] = _watched()
+
     def shown() -> pd.DataFrame:
-        return filter_results(df, query.value, sector.value, breakouts.value, min_score.value)
+        return filter_results(df, query.value, sector.value, breakouts.value, min_score.value,
+                              watched if watched_only.value else None)
 
     def refresh() -> None:
+        watched.clear()
+        watched.update(_watched())
         visible = shown()
-        table.rows = table_rows(visible)
+        table.rows = table_rows(visible, watched)
         count.set_text(f"{len(visible)} of {len(df)} stocks, {int(visible['breakout'].sum())} breakouts")
         score_label.set_text(f"F-Score {min_score.value:g} or more" if min_score.value else "Any F-Score")
 
     def clear() -> None:
-        query.value, sector.value, breakouts.value, min_score.value = "", None, False, 0
+        query.value, sector.value, breakouts.value, min_score.value, watched_only.value = "", None, False, 0, False
 
-    for control in (query, sector, breakouts, min_score):
+    for control in (query, sector, breakouts, min_score, watched_only):
         control.on_value_change(refresh)
     refresh()
+    return refresh
 
 
-async def _open_details(df: pd.DataFrame, swings: pd.DataFrame, symbol: str) -> None:
+def _watch_controls(symbol: str, on_change: Optional[Callable[[], None]]) -> None:
+    """Star the stock and keep a note of why."""
+    saved = database.watchlist()
+    row = saved[saved["symbol"] == symbol]
+    state = {"watched": not row.empty}
+    with ui.row().classes("items-start gap-3 w-full no-wrap"):
+        star = ui.button().props("flat dense no-caps").classes("text-amber-700")
+        note = ui.textarea("Why you are watching it", value=row["note"].iloc[0] if not row.empty else "")
+        note.props("autogrow outlined dense").classes("flex-grow")
+        save = ui.button("Save note", icon="save").props("flat dense no-caps")
+
+    def show() -> None:
+        star.props(f'icon={"star" if state["watched"] else "star_border"}')
+        star.text = "Watching" if state["watched"] else "Watch"
+
+    def changed(message: str) -> None:
+        show()
+        ui.notify(message, color="positive")
+        if on_change:
+            on_change()
+
+    def toggle() -> None:
+        if state["watched"]:
+            database.unwatch(symbol)
+            state["watched"] = False
+            changed(f"Stopped watching {symbol}")
+        else:
+            database.watch(symbol, note.value)
+            state["watched"] = True
+            changed(f"Watching {symbol}")
+
+    def save_note() -> None:
+        database.watch(symbol, note.value)
+        state["watched"] = True
+        changed("Note saved")
+
+    star.on_click(toggle)
+    save.on_click(save_note)
+    show()
+
+
+async def _open_details(df: pd.DataFrame, swings: pd.DataFrame, symbol: str,
+                        on_change: Optional[Callable[[], None]] = None) -> None:
     stock = df[df["symbol"] == symbol].iloc[0]
     mark = currency_for(symbol)
     with ui.dialog() as dialog, ui.card().classes("w-full p-6 gap-4").style("max-width: 1000px"):
@@ -126,6 +187,7 @@ async def _open_details(df: pd.DataFrame, swings: pd.DataFrame, symbol: str) -> 
                 about = [str(v) for v in (symbol, stock["sector"], stock["industry"]) if pd.notna(v)]
                 ui.label(" · ".join(about)).classes("text-sm text-gray-600")
             ui.button(icon="close", on_click=dialog.close).props('flat round dense aria-label="Close"')
+        _watch_controls(symbol, on_change)
 
         def money(value) -> str:
             return "N/A" if pd.isna(value) else f"{mark}{value:,.2f}"

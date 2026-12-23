@@ -79,6 +79,13 @@ score, signals, price, breakout and swing levels. The workbook `data/processed_d
 holds the latest results. The Pipeline page lists past runs, and the top of the dashboard shows what changed
 since the run before: new and ended breakouts, F-Score changes and the signals behind them.
 
+## Watchlist
+
+Open a stock on the Results page and click Watch, with a note of why. Watched stocks come
+first on the dashboard with their latest price, F-Score, breakout and your note; they carry a
+star on the Results page (filter with "Watched only") and in "What changed". The watchlist is
+kept in `data/history.db`, so clearing the results never removes it.
+
 ## Track record
 
 Every breakout is recorded at the first run that finds it, and the Track record page shows

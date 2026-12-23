@@ -9,7 +9,7 @@ from nicegui import run as background
 from nicegui import ui
 from nicegui.events import UploadEventArguments
 
-from src import autorun, changes, history, runner, stock_lists
+from src import autorun, changes, database, history, runner, stock_lists
 from src.config import (
     F1_THRESHOLD,
     F_SCORE_STATUS_COLUMN,
@@ -22,6 +22,8 @@ from src.config import (
 from src.results import (
     bar_options,
     download_frame,
+    load_results,
+    watchlist_rows,
     score_distribution,
     sector_counts,
     signal_pass_counts,
@@ -498,9 +500,62 @@ def _score(value: Optional[float]) -> str:
     return "none" if value is None else f"{value:g}"
 
 
-def _stock_link(symbol: str, name: str = "") -> None:
-    """A link that opens the stock's details on the Results page."""
-    ui.link(symbol, f"/results?stock={quote(symbol)}").classes("font-semibold text-indigo-700").tooltip(name or symbol)
+def _stock_link(symbol: str, name: str = "", watched: Optional[set] = None) -> None:
+    """A link that opens the stock's details on the Results page. Watched stocks get a star."""
+    with ui.row().classes("items-center gap-1 no-wrap"):
+        if watched and symbol in watched:
+            ui.icon("star", size="xs").classes("text-amber-600").tooltip("On your watchlist")
+        ui.link(symbol, f"/results?stock={quote(symbol)}").classes("font-semibold text-indigo-700").tooltip(name or symbol)
+
+
+def _watched_symbols() -> set:
+    try:
+        return database.watched_symbols()
+    except Exception:
+        return set()
+
+
+def _watched_first(items: list, watched: set) -> list:
+    return sorted(items, key=lambda item: item.symbol not in watched)  # stable: keeps the order otherwise
+
+
+def watchlist_card() -> None:
+    """Watched stocks first: their latest price, score, breakout and your note."""
+    try:
+        saved = database.watchlist()
+    except Exception as e:
+        ui.label(f"Could not read the watchlist: {e}").classes("text-white mb-8")
+        return
+    results = None
+    if PROCESS_DATA_FILE_PATH.exists():
+        try:
+            results, _ = load_results()
+        except Exception:
+            results = None
+    with ui.card().classes("glass-card rounded-2xl p-8 mb-8 w-full gap-3"):
+        ui.label(f"Watchlist ({len(saved)})" if len(saved) else "Watchlist").classes("text-xl font-semibold text-gray-900")
+        if saved.empty:
+            ui.label("Open a stock on the Results page and click Watch to keep it here, with a note of why.").classes(
+                "text-sm text-gray-600")
+            return
+        with ui.column().classes("w-full gap-0"):
+            for row in watchlist_rows(saved, results):
+                with ui.row().classes("items-start w-full gap-4 py-2 border-b border-gray-100 no-wrap"):
+                    with ui.column().classes("w-48 gap-0"):
+                        if row["listed"]:
+                            _stock_link(row["symbol"], row["name"])
+                        else:
+                            ui.label(row["symbol"]).classes("font-semibold text-gray-700")
+                        ui.label(row["name"] or "Not in the current list").classes("text-xs text-gray-500 truncate")
+                    with ui.column().classes("w-40 gap-0"):
+                        ui.label(row["price"] or "No price").classes("text-gray-900")
+                        ui.label(f"F-Score {row['score']}" if row["score"] else "Not scored").classes("text-xs text-gray-500")
+                    with ui.row().classes("w-28 items-center gap-1"):
+                        if row["breakout"]:
+                            ui.icon("trending_up", size="xs").classes("text-green-700")
+                            ui.label("Breakout").classes("text-sm font-medium text-green-800")
+                    ui.label(row["note"] or "No note").classes(
+                        "text-sm " + ("text-gray-800" if row["note"] else "text-gray-400 italic"))
 
 
 def what_changed_card() -> None:
@@ -527,16 +582,19 @@ def what_changed_card() -> None:
                 ui.icon("check_circle", size="sm").classes("text-green-700")
                 ui.label("Nothing changed: no new or ended breakouts, and every F-Score is the same.").classes("text-gray-800")
 
+        watched = _watched_symbols()
+
         def stock_list(title: str, icon: str, color: str, stocks: list, links: bool = True) -> None:
             if not stocks:
                 return
+            stocks = _watched_first(stocks, watched)
             with ui.row().classes("items-center gap-3 w-full"):
                 ui.icon(icon, size="sm").classes(color)
                 ui.label(f"{title} ({len(stocks)})").classes("font-medium text-gray-900 w-44")
                 with ui.row().classes("gap-3 flex-wrap"):
                     for stock in stocks:
                         if links:
-                            _stock_link(stock.symbol, stock.name)
+                            _stock_link(stock.symbol, stock.name, watched)
                         else:  # no longer in the results, so there is nothing to open
                             ui.label(stock.symbol).classes("font-semibold text-gray-700").tooltip(stock.name or stock.symbol)
 
@@ -548,10 +606,10 @@ def what_changed_card() -> None:
         if found.score_changes:
             ui.label(f"F-Score changes ({len(found.score_changes)})").classes("font-medium text-gray-900 mt-2")
             with ui.column().classes("w-full gap-0"):
-                for change in found.score_changes:
+                for change in _watched_first(found.score_changes, watched):
                     with ui.row().classes("items-start w-full gap-4 py-2 border-b border-gray-100 no-wrap"):
                         with ui.element("div").classes("w-36"):
-                            _stock_link(change.symbol, change.name)
+                            _stock_link(change.symbol, change.name, watched)
                         up = None not in (change.before, change.after) and change.after > change.before
                         down = None not in (change.before, change.after) and change.after < change.before
                         icon = "arrow_upward" if up else "arrow_downward" if down else "swap_vert"
@@ -598,6 +656,7 @@ def home():
                         run_button = ui.button("Run Analysis", on_click=lambda: _start_run(), icon="play_arrow").classes("modern-button")
 
                 run_panel([run_button])
+                watchlist_card()
                 what_changed_card()
 
                 # Metrics grid

@@ -36,7 +36,7 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [x] P3.13 "What changed" home page.
 
 **Stage 3: something to trust**
-- [ ] P3.14 Watchlist with notes.
+- [x] P3.14 Watchlist with notes.
 - [x] P2.5 Track record of each breakout against the Nifty 50.
 - [ ] P2.4 Honest backtest of the breakout rule.
 
@@ -205,8 +205,11 @@ Goal: the app opens on a short list of what changed today and why each stock is 
   that flipped and whether the score crossed the breakout cutoff, and stocks that could not be fetched.
   It says so when nothing changed. Each stock links to its details. Still to do: pick which two runs
   to compare, and show price moves.
-- [ ] **P3.14 Watchlist with notes (M, after P1.4)** `[idea]`: star a stock, write why, and see watched
-  stocks first on the home page. Clearing results must never delete the watchlist.
+- [x] **P3.14 Watchlist with notes** (2026-12-23): Watch and a note in each stock's details; a
+  Watchlist card at the top of the dashboard; a star column and "Watched only" filter on Results;
+  watched stocks first, with a star, in "What changed". Stored in a `watchlist` table in
+  `data/history.db` (schema version 3), which "Clear All Data" does not touch. Watched stocks
+  that leave the list stay on the watchlist, marked "Not in the current list".
 - [ ] **P3.10 Small fixes (S)**: replace `HDFC` in the sample list, since it merged into HDFCBANK in
   2023.
 
