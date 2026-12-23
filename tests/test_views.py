@@ -167,6 +167,11 @@ class RunLineTests(unittest.TestCase):
         text, _ = self.line(last={**LAST, "status": "failed", "started_at": "2026-12-22 16:15:00"}, next_run=None)
         self.assertEqual(text, "Last run yesterday at 16:15, Nifty 50, 50 stocks. Failed.")
 
+    def test_stale_running_row_reads_as_cut_off(self):
+        # Ctrl+C or a crash leaves a run marked running; with no run going it was cut off.
+        text, enabled = self.line(last={**LAST, "status": "running", "stocks": 0}, next_run=None)
+        self.assertEqual((text, enabled), ("Last run today at 16:15, Nifty 50. Cut off.", True))
+
     def test_page_run_comes_first(self):
         state = RunState(running=True, title="Full analysis", activity="Scoring", done=32, total=50)
         self.assertEqual(self.line(state=state, daily_since="2026-12-23 16:15:00"), ("Scoring 32 of 50", False))
@@ -181,6 +186,11 @@ class RunLineTests(unittest.TestCase):
     def test_no_runs_yet(self):
         self.assertEqual(self.line(last=None, next_run=None), ("No runs yet.", True))
 
+    def test_next_run_dates_from_windows_are_day_first(self):
+        # Task Scheduler writes the date in the PC's format, day first here, with - or /.
+        self.assertTrue(self.line(next_run="05-01-2027 16:15:00")[0].endswith("Next run on 5 Jan at 16:15."))
+        self.assertTrue(self.line(next_run="05/01/2027 16:15:00")[0].endswith("Next run on 5 Jan at 16:15."))
+
     def test_unreadable_next_run_is_left_out(self):
         self.assertEqual(self.line(next_run="N/A")[0], "Last run today at 16:15, Nifty 50, 50 stocks.")
 
@@ -193,6 +203,40 @@ class DailyRunSinceTests(unittest.TestCase):
         self.assertIsNone(views.daily_run_since())  # marked running, but nobody holds the lock
         with pipeline._exclusive_run():
             self.assertEqual(views.daily_run_since(), "2026-12-23 16:15:00")
+
+
+class ChangeSummaryTests(unittest.TestCase):
+    def test_breakouts_scores_and_added(self):
+        from src.changes import ScoreChange
+        found = RunChanges(
+            latest={}, previous={}, new_breakouts=[Stock("A.NS", "Alpha")],
+            score_changes=[ScoreChange("B.NS", "Beta", 50.0, 45.0, "Scored"), ScoreChange("C.NS", "Infosys", 72.5, 80.0, "Scored")],
+            added=[Stock(f"N{i}.NS", "") for i in range(45)],
+        )
+        self.assertEqual(views.change_summary(found, set()),
+                         "1 new breakout. Infosys rose from 72.5 to 80, and 1 more F-Score changed. 45 stocks added.")
+
+    def test_watched_score_change_named_first(self):
+        from src.changes import ScoreChange
+        found = RunChanges(latest={}, previous={}, score_changes=[
+            ScoreChange("C.NS", "Infosys", 72.5, 80.0, "Scored"), ScoreChange("B.NS", "Beta", 50.0, 45.0, "Scored")])
+        self.assertEqual(views.change_summary(found, {"B.NS"}), "Beta fell from 50 to 45, and 1 more F-Score changed.")
+
+    def test_removed_ended_and_lost_score(self):
+        from src.changes import ScoreChange
+        found = RunChanges(latest={}, previous={}, ended_breakouts=[Stock("A.NS", "A"), Stock("B.NS", "B")],
+                           removed=[Stock("R.NS", "")], score_changes=[ScoreChange("C.NS", "Gamma", 60.0, None, "No data")])
+        self.assertEqual(views.change_summary(found, set()),
+                         "2 breakouts ended. Gamma lost its F-Score. 1 stock removed.")
+
+    def test_nothing_changed(self):
+        found = RunChanges(latest={}, previous={"started_at": "2026-12-22 16:15:00"})
+        self.assertEqual(views.change_summary(found, set()),
+                         "Nothing changed since the run on 22 Dec: no new or ended breakouts, and every F-Score is the same.")
+
+    def test_first_run(self):
+        self.assertEqual(views.change_summary(RunChanges(latest={}), set()),
+                         "This is the first saved run. Run again on the next trading day to see what changed.")
 
 
 class TodayStateTests(unittest.TestCase):

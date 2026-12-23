@@ -3,6 +3,7 @@
 Pure functions apart from ``daily_run_since``: no NiceGUI here, so all of it is tested directly.
 """
 
+import re
 from datetime import datetime
 from typing import Any, Optional
 
@@ -18,6 +19,7 @@ STRONG, WEAK = 70, 30  # verdict bands: 70 and up strong, under 30 weak
 CHIPS = ("all", "breakouts", "score70", "watching")
 CHIP_LABELS = {"all": "All", "breakouts": "Breakouts", "score70": "F-Score 70+", "watching": "Watching"}
 MINUS = "\u2212"
+_DAY_FIRST = re.compile(r"^\d{1,2}[-/.]\d{1,2}[-/.]\d{4}")
 
 
 def _missing(value: Any) -> bool:
@@ -146,7 +148,11 @@ def watch_rows(watchlist: pd.DataFrame, df: Optional[pd.DataFrame]) -> list[dict
 def _when(value: Any, now: datetime) -> Optional[datetime]:
     if _missing(value):
         return None
-    when = pd.to_datetime(value, errors="coerce", dayfirst="/" in str(value))
+    text = str(value).strip()
+    if _DAY_FIRST.match(text):  # Task Scheduler's local format, such as 23-12-2026 16:15:00
+        when = pd.to_datetime(text, errors="coerce", dayfirst=True)
+    else:  # the run history's ISO times
+        when = pd.to_datetime(text, errors="coerce")
     return None if pd.isna(when) else when.to_pydatetime()
 
 
@@ -174,10 +180,10 @@ def run_line(state: RunState, last_run: Optional[dict[str, Any]], list_name: str
     started = _when((last_run or {}).get("started_at"), now)
     if started:
         stocks = (last_run or {}).get("stocks")
-        detail = ", ".join(p for p in (list_name, f"{int(stocks)} stocks" if not _missing(stocks) else "") if p)
+        detail = ", ".join(p for p in (list_name, f"{int(stocks)} stocks" if not _missing(stocks) and stocks else "") if p)
         parts.append(f"Last run {_day_words(started, now)}" + (f", {detail}." if detail else "."))
         status = last_run.get("status")
-        if status == "interrupted":
+        if status in ("interrupted", "running"):  # running here means nothing is: it was cut off
             parts.append("Cut off.")
         elif status == "failed":
             parts.append("Failed.")
@@ -210,3 +216,51 @@ def today_state(list_chosen: bool, has_results: bool, finished_runs: int) -> str
     if not has_results:
         return "no_results"
     return "one_run" if finished_runs < 2 else "ready"
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def ordered_score_changes(changes: RunChanges, watched: set[str]) -> list:
+    """Score changes with watched stocks first, then the biggest moves; lost or new scores count as big."""
+    def size(change) -> float:
+        if change.before is None or change.after is None:
+            return float("inf")
+        return abs(change.after - change.before)
+
+    return sorted(changes.score_changes, key=lambda c: (c.symbol not in watched, -size(c)))
+
+
+def _score_sentence(change) -> str:
+    name = change.name or change.symbol
+    if change.after is None:
+        return f"{name} lost its F-Score"
+    if change.before is None:
+        return f"{name} now has an F-Score of {change.after:g}"
+    verb = "rose" if change.after > change.before else "fell"
+    return f"{name} {verb} from {change.before:g} to {change.after:g}"
+
+
+def change_summary(changes: RunChanges, watched: set[str]) -> str:
+    """One or two sentences on what changed since the run before the latest."""
+    if changes.previous is None:
+        return "This is the first saved run. Run again on the next trading day to see what changed."
+    if changes.nothing_changed:
+        date = short_date(changes.previous.get("started_at"))
+        since = f" since the run on {date}" if date else ""
+        return f"Nothing changed{since}: no new or ended breakouts, and every F-Score is the same."
+    parts = []
+    if changes.new_breakouts:
+        parts.append(_plural(len(changes.new_breakouts), "new breakout", "new breakouts") + ".")
+    if changes.ended_breakouts:
+        parts.append(_plural(len(changes.ended_breakouts), "breakout", "breakouts") + " ended.")
+    if changes.score_changes:
+        first, *rest = ordered_score_changes(changes, watched)
+        more = f", and {len(rest)} more F-Score{'' if len(rest) == 1 else 's'} changed" if rest else ""
+        parts.append(_score_sentence(first) + more + ".")
+    if changes.added:
+        parts.append(_plural(len(changes.added), "stock", "stocks") + " added.")
+    if changes.removed:
+        parts.append(_plural(len(changes.removed), "stock", "stocks") + " removed.")
+    return " ".join(parts)
