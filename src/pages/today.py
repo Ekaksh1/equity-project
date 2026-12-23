@@ -8,7 +8,19 @@ from nicegui import ui
 
 from src import autorun, changes, database, runner, stock_lists, theme, track, views
 from src.config import PROCESS_DATA_FILE_PATH, get_current_csv_file, get_logger
-from src.pages.common import button, cell, day_label, empty, money, row, score_cell, stock_link, table, text_cell, watched_symbols
+from src.pages.common import (
+    button,
+    cell,
+    day_label,
+    empty,
+    money,
+    row,
+    score_cell,
+    stock_link,
+    table,
+    text_cell,
+    watched_symbols,
+)
 from src.results import load_results
 from src.track_page import summary_text
 

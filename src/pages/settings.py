@@ -10,7 +10,14 @@ from nicegui import ui
 from nicegui.events import UploadEventArguments
 
 from src import autorun, data_check, history, runner, stock_lists, theme
-from src.config import FILE_DIR, LOG_FILE_PATH, PROCESS_DATA_FILE_PATH, get_current_csv_file, get_logger, set_uploaded_file_path
+from src.config import (
+    FILE_DIR,
+    LOG_FILE_PATH,
+    PROCESS_DATA_FILE_PATH,
+    get_current_csv_file,
+    get_logger,
+    set_uploaded_file_path,
+)
 from src.pages.common import button, empty
 from src.pipeline import STEP_NAMES
 from src.utils import (

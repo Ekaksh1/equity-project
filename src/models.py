@@ -1,7 +1,7 @@
 import time
-from pathlib import Path
 from datetime import datetime, timedelta
 from datetime import time as day_time
+from pathlib import Path
 from typing import Any, Callable, Iterable, Optional, TypeVar
 
 import pandas as pd
@@ -136,7 +136,7 @@ def prefetch_prices(symbols: Iterable[str], years_ago: int = 1) -> int:
         names = {yahoo_symbol(s): s for s in batch}
         try:
             data = call_yahoo(lambda: yf.download(
-                list(names), period=f"{years_ago}y", group_by="ticker", auto_adjust=True,
+                list(names), period=f"{years_ago}y", group_by="ticker", auto_adjust=True,  # noqa: B023 - called at once, inside this loop pass
                 threads=True, progress=False,
             ), f"prices for {len(batch)} stocks")
         except YahooRateLimited:

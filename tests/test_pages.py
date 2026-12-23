@@ -31,6 +31,7 @@ class PageModuleTests(unittest.TestCase):
     def test_close_then_awaits_the_action(self):
         import asyncio
         from unittest.mock import MagicMock
+
         from src.pages.common import close_then
         dialog, ran = MagicMock(), []
 
@@ -46,6 +47,7 @@ class PageModuleTests(unittest.TestCase):
         self.assertTrue(settings.schedule_text({"installed": True, "next_run": "24-12-2026 16:15:00"}).startswith("On:"))
     def test_stock_rows_carry_display_text(self):
         import pandas as pd
+
         from src.pages import stocks
         df = pd.DataFrame({
             "symbol": ["A.NS", "B.NS"], "name": ["Alpha", None], "sector": ["Tech", None],

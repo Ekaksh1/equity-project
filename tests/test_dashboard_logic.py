@@ -11,8 +11,8 @@ from unittest.mock import patch
 import pandas as pd
 
 from src import pipeline, results, runner, utils
-from src.pages import stocks as stocks_page
 from src.models import EquityTicker
+from src.pages import stocks as stocks_page
 from src.utils import FileHandlingError, safe_read_excel, safe_write_excel
 
 SCORE = "Piotroski F1 Score"

@@ -13,8 +13,8 @@ from nicegui.elements.upload_files import SmallFileUpload
 from nicegui.events import UploadEventArguments
 
 from src import models, utils
-from src.pages import settings as ui
 from src.models import EquityTicker, completed_bars, last_final_moment
+from src.pages import settings as ui
 from src.results import currency_for, format_market_cap
 from src.utils import normalize_stock_symbol, safe_read_csv, validate_stock_symbol, yahoo_symbol
 

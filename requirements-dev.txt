@@ -1,0 +1,4 @@
+# Tools for checking the code, on top of requirements.txt.
+# Install with: pip install -r requirements.txt -r requirements-dev.txt
+pytest==9.2.0
+ruff==0.17.8

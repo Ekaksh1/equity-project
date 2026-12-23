@@ -11,8 +11,8 @@ from nicegui.elements.upload_files import SmallFileUpload
 from nicegui.events import UploadEventArguments
 
 from src import pipeline
-from src.pages import settings as ui
 from src.models import FundamentalAnalysis
+from src.pages import settings as ui
 from src.utils import safe_read_csv, safe_read_excel, safe_write_excel
 
 

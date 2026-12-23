@@ -72,7 +72,7 @@ def _download(symbols: list[str]) -> dict[str, pd.DataFrame]:
     for start in range(0, len(symbols), PRICE_BATCH_SIZE):
         batch = symbols[start:start + PRICE_BATCH_SIZE]
         data = call_yahoo(lambda: yf.download(
-            batch, start=PRICES_FROM, group_by="ticker", auto_adjust=True, threads=True, progress=False,
+            batch, start=PRICES_FROM, group_by="ticker", auto_adjust=True, threads=True, progress=False,  # noqa: B023 - called at once, inside this loop pass
         ), f"past prices for {len(batch)} symbols")
         if data is None or data.empty:
             continue

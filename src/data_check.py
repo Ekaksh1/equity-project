@@ -67,7 +67,7 @@ def check_stock(symbol: str) -> list[str]:
     if symbol in BANKS:
         return problems
     for statement, rows in STATEMENT_ROWS.items():
-        frame = call_yahoo(lambda: getattr(ticker, statement), f"{statement} for {symbol}")
+        frame = call_yahoo(lambda: getattr(ticker, statement), f"{statement} for {symbol}")  # noqa: B023 - called at once, inside this loop pass
         if frame is None or frame.empty:
             problems.append(f"no {statement.replace('_', ' ')}")
             continue

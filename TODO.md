@@ -232,8 +232,10 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [x] **P4.2 Pin versions** (2026-12-23): `pyproject.toml` has upper limits on every dependency;
   `requirements.txt` lists the exact versions last tested, and a test keeps the two in step.
 - [x] **P4.3 Set the minimum Python version to 3.11** (2026-12-23): pandas 3 needs it anyway.
-- [ ] **P4.4 Install dev tools and add CI (S, after P1.1)**: `pip install -e .[dev]`, then run ruff and
-  the tests on each push. `pytest` and `ruff` are not installed in `.venv`.
+- [x] **P4.4 Install dev tools and add CI** (2026-12-23): ruff 0.17.8 and pytest 9.2.0 are in
+  `.venv` and pinned in `requirements-dev.txt`. `.github/workflows/ci.yml` runs `ruff check` and
+  the tests on Windows after every push. Ruff checks pyflakes, bugbear and import order only;
+  type-hint rewrites, `zip(strict=)` and reformatting are left out as style churn.
 - [ ] **P4.5 Remove unused code (S)**: `psutil`, `pytz`, `python-dateutil`, the unused imports in
   `app.py`, `LATEST_FINANCIAL_YEAR`, `check_file_size`, `ValidationError` and the
   `MCAP_THRESHOLD_*` settings, unless a task above needs them.

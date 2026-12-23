@@ -11,7 +11,13 @@ import pandas as pd
 from yfinance.exceptions import YFRateLimitError
 
 from src import models, pipeline
-from src.models import EquityTicker, FundamentalAnalysis, YahooRateLimited, call_yahoo, prefetch_prices
+from src.models import (
+    EquityTicker,
+    FundamentalAnalysis,
+    YahooRateLimited,
+    call_yahoo,
+    prefetch_prices,
+)
 from src.utils import safe_write_excel
 
 

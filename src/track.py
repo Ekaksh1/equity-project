@@ -14,7 +14,14 @@ import yfinance as yf
 
 from src import database
 from src.config import get_logger
-from src.models import EquityTicker, YahooRateLimited, call_yahoo, completed_bars, price_cache_file, price_cache_is_current
+from src.models import (
+    EquityTicker,
+    YahooRateLimited,
+    call_yahoo,
+    completed_bars,
+    price_cache_file,
+    price_cache_is_current,
+)
 
 logger = get_logger(__name__)
 

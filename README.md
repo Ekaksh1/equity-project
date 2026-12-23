@@ -61,6 +61,17 @@ python run.py --mode test
 # or: python -m unittest discover -s tests -t .   (both keep tests away from your data)
 ```
 
+### Checks
+
+Install the checking tools with `pip install -r requirements-dev.txt`, then:
+
+```bash
+python -m ruff check .   # lint: likely bugs, unused names and import order
+python -m pytest -q      # the same tests, through pytest
+```
+
+GitHub Actions runs both on Windows after every push (`.github/workflows/ci.yml`).
+
 ## Project Structure
 
 ```
@@ -89,6 +100,7 @@ equity-project/
 │   └── pages/          # Today, Stocks, Performance and Settings
 ├── static/fonts/       # Newsreader and Public Sans (SIL Open Font License)
 ├── tests/              # Unit tests
+├── .github/workflows/  # CI: lint and tests on every push
 ├── data/               # Processed Excel outputs
 ├── logs/               # Application logs
 ├── temp/               # Uploaded CSVs, saved prices and saved financial statements

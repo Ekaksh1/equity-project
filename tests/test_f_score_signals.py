@@ -11,8 +11,8 @@ from src import pipeline
 from src.config import (
     F_SCORE_NOT_APPLICABLE,
     F_SCORE_STATUS_COLUMN,
-    PIOTROSKI_F1_SCORE_COLUMN as SCORE,
 )
+from src.config import PIOTROSKI_F1_SCORE_COLUMN as SCORE
 from src.models import SIGNALS, EquityTicker, FundamentalAnalysis, f_score_applies
 from src.utils import safe_read_excel, safe_write_excel
 

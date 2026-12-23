@@ -140,7 +140,7 @@ class TestRecordedRuns(HistoryTest):
 
     def test_unreadable_workbook_leaves_no_run(self):
         self.xlsx.write_text("not a workbook", encoding="utf-8")
-        with self.assertRaises(Exception):
+        with self.assertRaises(Exception):  # noqa: B017 - any error will do
             history.import_workbook_once()
         self.assertEqual(database.count_runs(), 0)
 

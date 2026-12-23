@@ -6,8 +6,8 @@ from nicegui import run, ui
 
 from src import backtest, stock_lists, theme
 from src.config import get_logger
-from src.results import GRID, INK, MUTED
 from src.pages.common import button, close_then, empty
+from src.results import GRID, INK, MUTED
 
 logger = get_logger(__name__)
 

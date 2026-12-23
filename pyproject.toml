@@ -16,10 +16,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Exact versions for CI are in requirements-dev.txt.
 dev = [
-    "pytest>=7.4.0",
-    "pytest-cov>=4.1.0",
-    "ruff>=0.1.0",
+    "pytest>=9.0,<10",
+    "ruff>=0.17,<0.18",
 ]
 
 [build-system]
@@ -29,10 +29,17 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src"]
 
-[tool.black]
-line-length = 100
-target-version = ["py39"]
-
 [tool.ruff]
-target-version = "py39"
+target-version = "py311"
 line-length = 100
+extend-exclude = [".superpowers"]
+
+[tool.ruff.lint]
+# Rules that catch real mistakes: pyflakes (F), syntax and statement errors (E4, E7, E9),
+# likely bugs (B) and import order (I). Style-only rules are left out on purpose.
+select = ["E4", "E7", "E9", "F", "B", "I"]
+# zip(strict=True) would change behaviour where lengths differ; not worth it here.
+ignore = ["B905"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
