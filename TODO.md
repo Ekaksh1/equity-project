@@ -32,7 +32,7 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [x] P1.4 Save every run. Done for history; moving working storage off Excel is still open.
 - [x] P1.2, P1.5 and P1.6 Retries, weekly reuse of financials, and batched price downloads.
 - [x] P3.12 Built-in stock lists.
-- [ ] P1.9 Automatic run after the market closes.
+- [x] P1.9 Automatic run after the market closes.
 - [x] P3.13 "What changed" home page.
 
 **Stage 3: something to trust**
@@ -109,12 +109,13 @@ Goal: the app opens on a short list of what changed today and why each stock is 
   - P0.2 went unnoticed because nothing checked the format. Add a separate live check, outside the
     normal tests, that the expected rows exist for one IT stock, one manufacturer and one bank.
 
-- [ ] **P1.9 Run automatically after the market closes (M, after P1.2 and P1.4)** `[idea]`
-  - Do: use Windows Task Scheduler to run the CLI on trading days, a while after the 15:30 IST close.
-    It works only while the PC is on, so also catch up at the next start if a run was missed. Skip NSE
-    holidays, and never overlap with a run started from the UI.
-  - Done when: a scheduled run updates the results without the dashboard open, and a failed run is
-    shown on the home page.
+- [x] **P1.9 Run automatically after the market closes** (2026-12-23): `src/autorun.py` and
+  `run.py --mode scheduled`, turned on from the Pipeline page or `--install-schedule`. Windows Task
+  Scheduler starts it on weekdays at 16:15 IST, hourly until 22:15, and after sign-in, catching up
+  when the PC was off. It runs only if no full analysis has finished since the latest NSE session
+  closed. That session is read from Yahoo (a day counts if any of five big symbols traded), so
+  holidays need no list. The run lock stops it from overlapping a dashboard run. Not done:
+  telling you when a scheduled run fails, apart from the Pipeline page and the log.
 
 - [ ] **P1.8 Validate settings (S)** `[code]`
   - A bad `F1_MCAP_THRESHOLD` value crashes at import. Expose the market-cap cutoff, F-Score cutoff,

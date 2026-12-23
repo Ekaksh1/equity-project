@@ -22,7 +22,12 @@ def validate_project_structure() -> tuple[bool, list[str]]:
 
 def main():
     parser = argparse.ArgumentParser(prog="run.py", description="Equity Analysis Application")
-    parser.add_argument("--mode", choices=["gui", "cli", "test"], default="gui", help="Application mode")
+    parser.add_argument(
+        "--mode", choices=["gui", "cli", "test", "scheduled"], default="gui",
+        help="Application mode; 'scheduled' runs a full analysis only if one is due after the NSE close",
+    )
+    parser.add_argument("--install-schedule", action="store_true", help="Turn on the daily automatic run (Windows Task Scheduler)")
+    parser.add_argument("--remove-schedule", action="store_true", help="Turn off the daily automatic run")
     parser.add_argument("--step", type=int, choices=list(STEP_NAMES.keys()), help="Run specific pipeline step (0-3)")
     parser.add_argument("--csv-file", type=str, help="Path to CSV file with stock symbols")
     parser.add_argument(
@@ -35,6 +40,12 @@ def main():
     parser.add_argument("--debug", action="store_true", help="Enable debug logging")
     parser.add_argument("--version", action="version", version="Equity Analysis v2.0")
     args = parser.parse_args()
+
+    if sys.stdout is None or sys.stderr is None:
+        # pythonw (used by the scheduled task) has no console; progress bars need somewhere to write.
+        import os
+        sys.stdout = sys.stdout or open(os.devnull, "w")
+        sys.stderr = sys.stderr or open(os.devnull, "w")
 
     if args.mode == "test":
         # Loads tests/__init__.py before the config, so tests use a throwaway data folder.
@@ -49,6 +60,19 @@ def main():
         for m in missing:
             logger.error(m)
         sys.exit(1)
+
+    if args.install_schedule or args.remove_schedule:
+        from src import autorun
+        if args.install_schedule:
+            autorun.install()
+            logger.info(f"The analysis now runs {autorun.run_time_text()}.")
+        else:
+            autorun.remove()
+        return
+
+    if args.mode == "scheduled":
+        from src import autorun
+        sys.exit(autorun.run_if_due())
 
     if args.mode == "gui":
         from app import run_app

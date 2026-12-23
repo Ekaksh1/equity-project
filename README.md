@@ -53,6 +53,7 @@ equity-project/
 │   ├── history.py      # Saves each run and its results to the history
 │   ├── changes.py      # Compares the latest run with the one before
 │   ├── stock_lists.py  # Nifty index lists from niftyindices.com
+│   ├── autorun.py      # Daily automatic run after the NSE close
 │   ├── pipeline.py     # 4-step analysis pipeline (gather, F1, breakouts, swings)
 │   ├── utils.py        # CSV/Excel I/O, validation, and rate limiting
 │   ├── runner.py       # Background runs with progress for the dashboard
@@ -75,6 +76,16 @@ Every run is saved to `data/history.db`, with the date, settings, result and eac
 score, signals, price, breakout and swing levels. The workbook `data/processed_data.xlsx` still
 holds the latest results. The Pipeline page lists past runs, and the top of the dashboard shows what changed
 since the run before: new and ended breakouts, F-Score changes and the signals behind them.
+
+## Daily automatic run
+
+Turn it on from the Pipeline page, or with `python run.py --install-schedule`
+(`--remove-schedule` turns it off). Windows Task Scheduler then starts
+`run.py --mode scheduled` on weekdays at 16:15 India time, every hour until 22:15, and
+after you sign in. Each start runs a full analysis of the chosen list only if none has
+finished since the latest NSE close, so holidays, finished days and extra starts do
+nothing. It runs only while the PC is on; a missed day is caught up at the next sign-in
+or start. Scheduled runs appear in the run history with the source "schedule".
 
 ## Symbols
 

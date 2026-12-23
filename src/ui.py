@@ -9,7 +9,7 @@ from nicegui import run as background
 from nicegui import ui
 from nicegui.events import UploadEventArguments
 
-from src import changes, history, runner, stock_lists
+from src import autorun, changes, history, runner, stock_lists
 from src.config import (
     F1_THRESHOLD,
     F_SCORE_STATUS_COLUMN,
@@ -405,6 +405,62 @@ def summary_charts(df: pd.DataFrame) -> None:
         )
 
 
+def _schedule_text(info: dict) -> str:
+    if not info["installed"]:
+        return f"Off. Turn it on to analyse your list {autorun.run_time_text()}, on NSE trading days only."
+    text = f"On: {autorun.run_time_text()}. Holidays and days already analysed are skipped."
+    when = autorun.next_run_text(info["next_run"])
+    return f"{text} {when}" if when else text
+
+
+def _last_scheduled_text(info: dict) -> str:
+    run = info["last_run"]
+    if not run:
+        return "No scheduled run yet."
+    result = {"finished": "finished", "failed": "failed", "interrupted": "was cut off"}.get(run["status"], run["status"])
+    text = f"Last scheduled run: {_when(run['started_at'])}, {result}"
+    return f"{text}: {run['error']}" if run.get("error") else f"{text}."
+
+
+def schedule_card() -> None:
+    """Turn the daily automatic run on or off."""
+    with ui.card().classes("glass-card rounded-2xl p-8 mb-8 w-full"):
+        ui.label("Daily automatic run").classes("text-xl font-semibold text-gray-900 mb-2")
+        state = ui.label("Checking...").classes("text-gray-700")
+        last = ui.label("").classes("text-sm text-gray-500 mb-4")
+        with ui.row().classes("gap-3"):
+            on_button = ui.button("Turn on", icon="schedule").classes("modern-button")
+            off_button = ui.button("Turn off", icon="cancel").classes("nav-link")
+        ui.label(
+            "Uses Windows Task Scheduler, so it runs only while this PC is on; a missed day is "
+            "caught up when you next sign in. It uses the stock list chosen on the Symbols page."
+        ).classes("text-sm text-gray-500 mt-3")
+
+    async def refresh() -> None:
+        try:
+            info = await background.io_bound(autorun.status)
+        except Exception as e:
+            state.text = f"Could not read the schedule: {e}"
+            return
+        state.text = _schedule_text(info)
+        last.text = _last_scheduled_text(info)
+        on_button.set_visibility(not info["installed"])
+        off_button.set_visibility(info["installed"])
+
+    async def change(turn_on: bool) -> None:
+        try:
+            await background.io_bound(autorun.install if turn_on else autorun.remove)
+        except Exception as e:
+            ui.notify(str(e), color="negative", multi_line=True, timeout=0, close_button=True)
+            return
+        ui.notify("Daily run turned on" if turn_on else "Daily run turned off", color="positive")
+        await refresh()
+
+    on_button.on_click(lambda: change(True))
+    off_button.on_click(lambda: change(False))
+    ui.timer(0.1, refresh, once=True)
+
+
 def run_history_card() -> None:
     """Every saved run, newest first."""
     with ui.card().classes("glass-card rounded-2xl p-8 mb-8 w-full"):
@@ -635,6 +691,7 @@ def pipeline_page():
 
                 run_panel(buttons)
 
+                schedule_card()
                 run_history_card()
 
                 # Pipeline status
