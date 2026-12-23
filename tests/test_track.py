@@ -24,13 +24,13 @@ def prices(start: str, count: int, opens, closes, skip: tuple[str, ...] = ()) ->
 
 class TestEntry(unittest.TestCase):
     def test_seen_after_the_close_buys_the_next_open(self):
-        self.assertEqual(track.first_tradable_day("2026-12-22", "2026-12-22T16:20:00"), pd.Timestamp("2026-12-23"))
+        self.assertEqual(track.first_tradable_day("2026-12-22", "2026-12-22T16:20:00+05:30"), pd.Timestamp("2026-12-23"))
 
     def test_seen_before_the_open_buys_that_day(self):
-        self.assertEqual(track.first_tradable_day("2026-12-22", "2026-12-23T08:00:00"), pd.Timestamp("2026-12-23"))
+        self.assertEqual(track.first_tradable_day("2026-12-22", "2026-12-23T08:00:00+05:30"), pd.Timestamp("2026-12-23"))
 
     def test_seen_during_market_hours_waits_a_day(self):
-        self.assertEqual(track.first_tradable_day("2026-12-22", "2026-12-23T11:00:00"), pd.Timestamp("2026-12-24"))
+        self.assertEqual(track.first_tradable_day("2026-12-22", "2026-12-23T11:00:00+05:30"), pd.Timestamp("2026-12-24"))
 
 
 class TestMeasure(unittest.TestCase):

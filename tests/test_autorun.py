@@ -115,7 +115,10 @@ class TestTaskScheduler(unittest.TestCase):
         text = autorun.task_xml(user="PC\\me")
         doc = xml.dom.minidom.parseString(text.replace('encoding="UTF-16"', ""))
         tag = lambda name: doc.getElementsByTagName(name)[0].firstChild.data  # noqa: E731
-        self.assertTrue(tag("StartBoundary").endswith("T16:15:00"))  # this PC is on India time
+        # 16:15 in India, written in this PC's own time zone (CI machines run on UTC).
+        india = pd.Timestamp(datetime.combine(date.today(), autorun.RUN_AT)).tz_localize("Asia/Kolkata")
+        local = india.tz_convert(datetime.now().astimezone().tzinfo)
+        self.assertTrue(tag("StartBoundary").endswith(local.strftime("T%H:%M:%S")))
         self.assertEqual(tag("Interval"), "PT1H")
         self.assertEqual(tag("StartWhenAvailable"), "true")
         self.assertEqual(tag("MultipleInstancesPolicy"), "IgnoreNew")
