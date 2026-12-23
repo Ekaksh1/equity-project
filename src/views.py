@@ -1,0 +1,212 @@
+"""The words and rows the pages show, worked out from results, runs and the watchlist.
+
+Pure functions apart from ``daily_run_since``: no NiceGUI here, so all of it is tested directly.
+"""
+
+from datetime import datetime
+from typing import Any, Optional
+
+import pandas as pd
+
+from src.changes import RunChanges
+from src.config import F_SCORE_NOT_APPLICABLE, F_SCORE_STATUS_COLUMN, PIOTROSKI_F1_SCORE_COLUMN
+from src.models import SIGNALS
+from src.results import day_change, signal_rows
+from src.runner import RunState
+
+STRONG, WEAK = 70, 30  # verdict bands: 70 and up strong, under 30 weak
+CHIPS = ("all", "breakouts", "score70", "watching")
+CHIP_LABELS = {"all": "All", "breakouts": "Breakouts", "score70": "F-Score 70+", "watching": "Watching"}
+MINUS = "\u2212"
+
+
+def _missing(value: Any) -> bool:
+    return value is None or (not isinstance(value, str) and pd.isna(value))
+
+
+def short_date(value: Any) -> str:
+    """'22 Dec', or '' when there is no date."""
+    if _missing(value):
+        return ""
+    when = pd.to_datetime(value, errors="coerce")
+    return "" if pd.isna(when) else f"{when.day} {when:%b}"
+
+
+def signed_pct(percent: Optional[float]) -> str:
+    """'+2.4%', '−0.8%' or '0.0%' from a percentage; '' when unknown."""
+    if _missing(percent):
+        return ""
+    text = f"{abs(percent):.1f}%"
+    if text == "0.0%":
+        return text
+    return f"+{text}" if percent > 0 else f"{MINUS}{text}"
+
+
+def _score(stock: pd.Series) -> Optional[float]:
+    value = stock.get(PIOTROSKI_F1_SCORE_COLUMN)
+    return None if _missing(value) else float(value)
+
+
+def _status(stock: pd.Series) -> str:
+    value = stock.get(F_SCORE_STATUS_COLUMN)
+    return "" if _missing(value) else str(value)
+
+
+def table_label(stock: pd.Series) -> Optional[str]:
+    """What the F-Score column says for a stock without a score, or None when it has one."""
+    if _score(stock) is not None:
+        return None
+    return "Not scored (bank, insurer or lender)" if _status(stock) == F_SCORE_NOT_APPLICABLE else "Not scored"
+
+
+def verdict(stock: pd.Series) -> str:
+    """One sentence on a stock's finances and breakout."""
+    score = _score(stock)
+    if score is None:
+        status = _status(stock)
+        if status == F_SCORE_NOT_APPLICABLE:
+            return "Bank, insurer or lender: F-Score not used."
+        return f"Not scored: {status.rstrip('.')}." if status else "Not scored yet."
+    rows = signal_rows(stock)
+    passes = sum(result == "pass" for _, result, _ in rows)
+    unknown = sum(result == "unknown" for _, result, _ in rows)
+    band = "Strong" if score >= STRONG else "Weak" if score < WEAK else "Mixed"
+    checks = f"{passes} of {len(SIGNALS)} checks pass" + (f", {unknown} not known" if unknown else "")
+    flag = stock.get("breakout")
+    if not _missing(flag) and bool(flag):
+        date = short_date(stock.get("Classic Breakout Date"))
+        breakout = f"Breakout on {date}." if date else "Breakout."
+    else:
+        breakout = "No breakout."
+    return f"{band} finances: {checks}. {breakout}"
+
+
+def grouped_checks(rows: list[tuple[str, str, str]]) -> dict[str, list[tuple[str, str]]]:
+    """Checks split into failing, passing and not known, each (name, figures) in signal order."""
+    groups: dict[str, list[tuple[str, str]]] = {"failing": [], "passing": [], "unknown": []}
+    key = {"fail": "failing", "pass": "passing"}
+    for name, result, figures in rows:
+        groups[key.get(result, "unknown")].append((name, figures))
+    return groups
+
+
+def chip_filter(df: pd.DataFrame, chip: str, watched: set[str]) -> pd.DataFrame:
+    """The rows one quick filter keeps. An unknown chip keeps everything."""
+    if df.empty or chip not in CHIPS or chip == "all":
+        return df
+    if chip == "breakouts":
+        return df[df["breakout"].eq(True)]
+    if chip == "score70":
+        return df[pd.to_numeric(df[PIOTROSKI_F1_SCORE_COLUMN], errors="coerce") >= STRONG]
+    return df[df["symbol"].isin(watched)]
+
+
+def chip_counts(df: pd.DataFrame, watched: set[str]) -> dict[str, int]:
+    return {chip: len(chip_filter(df, chip, watched)) for chip in CHIPS}
+
+
+def _row_basics(r: Any) -> dict[str, Any]:
+    score, price = r.get(PIOTROSKI_F1_SCORE_COLUMN), r.get("current_price")
+    change = day_change(price, r.get("previous_close"))
+    return {
+        "name": "" if _missing(r.get("name")) else str(r.get("name")),
+        "score": None if _missing(score) else float(score),
+        "price": None if _missing(price) else float(price),
+        "day": None if change is None else round(change * 100, 2),
+    }
+
+
+def breakouts_today(df: pd.DataFrame, changes: Optional[RunChanges]) -> list[dict[str, Any]]:
+    """Every stock with a current breakout, highest F-Score first; ``new`` when the last run did not have it."""
+    if df.empty or "breakout" not in df.columns:
+        return []
+    new = {s.symbol for s in changes.new_breakouts} if changes else set()
+    rows = []
+    for _, r in df[df["breakout"].eq(True)].iterrows():
+        rows.append({"symbol": r["symbol"], **_row_basics(r), "date": short_date(r.get("Classic Breakout Date")),
+                     "new": r["symbol"] in new})
+    return sorted(rows, key=lambda row: -(row["score"] if row["score"] is not None else -1))
+
+
+def watch_rows(watchlist: pd.DataFrame, df: Optional[pd.DataFrame]) -> list[dict[str, Any]]:
+    """Each watched stock with its latest figures; ``missing`` when it is not in the results."""
+    latest = df.set_index("symbol") if df is not None and not df.empty else pd.DataFrame()
+    rows = []
+    for item in watchlist.to_dict("records"):
+        symbol = item["symbol"]
+        note = "" if _missing(item.get("note")) else str(item.get("note"))
+        if symbol in latest.index:
+            rows.append({"symbol": symbol, **_row_basics(latest.loc[symbol]), "note": note, "missing": False})
+        else:
+            rows.append({"symbol": symbol, "name": "", "score": None, "price": None, "day": None,
+                         "note": note, "missing": True})
+    return rows
+
+
+def _when(value: Any, now: datetime) -> Optional[datetime]:
+    if _missing(value):
+        return None
+    when = pd.to_datetime(value, errors="coerce", dayfirst="/" in str(value))
+    return None if pd.isna(when) else when.to_pydatetime()
+
+
+def _day_words(when: datetime, now: datetime) -> str:
+    days = (when.date() - now.date()).days
+    day = {0: "today", -1: "yesterday", 1: "tomorrow"}.get(days, f"on {when.day} {when:%b}")
+    return f"{day} at {when:%H:%M}"
+
+
+def run_line(state: RunState, last_run: Optional[dict[str, Any]], list_name: str, schedule_on: bool,
+             next_run: Optional[str], daily_since: Optional[str], now: datetime) -> tuple[str, bool]:
+    """The status line above Today, and whether Run now can be pressed.
+
+    A run started from the page comes first, then a daily run going in its own process,
+    then the last run and the next daily run.
+    """
+    if state.running:
+        if state.total:
+            return f"{state.activity or state.title} {state.done} of {state.total}", False
+        return f"Running: {state.title}", False
+    since = _when(daily_since, now)
+    if since:
+        return f"Daily run in progress since {since:%H:%M}", False
+    parts = []
+    started = _when((last_run or {}).get("started_at"), now)
+    if started:
+        stocks = (last_run or {}).get("stocks")
+        detail = ", ".join(p for p in (list_name, f"{int(stocks)} stocks" if not _missing(stocks) else "") if p)
+        parts.append(f"Last run {_day_words(started, now)}" + (f", {detail}." if detail else "."))
+        status = last_run.get("status")
+        if status == "interrupted":
+            parts.append("Cut off.")
+        elif status == "failed":
+            parts.append("Failed.")
+    else:
+        parts.append("No runs yet.")
+    if not schedule_on:
+        parts.append("Daily run is off.")
+    else:
+        upcoming = _when(next_run, now) if next_run and next_run.strip().upper() not in ("N/A", "NAN") else None
+        if upcoming:
+            parts.append(f"Next run {_day_words(upcoming, now)}.")
+    return " ".join(parts), True
+
+
+def daily_run_since() -> Optional[str]:
+    """When the run going in another process (such as the daily run) started, or None."""
+    from src import database, pipeline, runner
+
+    if runner.get_state().running or not pipeline.run_lock_held():
+        return None
+    runs = database.recent_runs(limit=5)
+    going = runs[runs["status"] == "running"] if not runs.empty else runs
+    return None if going.empty else str(going.iloc[0]["started_at"])
+
+
+def today_state(list_chosen: bool, has_results: bool, finished_runs: int) -> str:
+    """Which Today layout to show: no_list, no_results, one_run or ready."""
+    if not list_chosen:
+        return "no_list"
+    if not has_results:
+        return "no_results"
+    return "one_run" if finished_runs < 2 else "ready"
