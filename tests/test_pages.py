@@ -1,6 +1,7 @@
 """Import checks for the page modules; their logic is tested in test_views, the pages in the browser."""
 
 import unittest
+from pathlib import Path
 
 
 class PageModuleTests(unittest.TestCase):
@@ -17,6 +18,20 @@ class PageModuleTests(unittest.TestCase):
     def test_performance(self):
         from src.pages import performance
         self.assertTrue(callable(performance.performance_page))
+
+    def test_settings(self):
+        from src.pages import settings
+        self.assertTrue(callable(settings.settings_page))
+
+    def test_step_buttons_are_named(self):
+        from src.pipeline import STEP_NAMES
+        self.assertEqual(list(STEP_NAMES.values()), ["Company info", "F-Scores", "Breakouts", "Swing levels"])
+        self.assertIn("STEP_NAMES.items()", Path(__file__).resolve().parent.parent.joinpath("src/pages/settings.py").read_text(encoding="utf-8"))
+
+    def test_schedule_wording(self):
+        from src.pages import settings
+        self.assertTrue(settings.schedule_text({"installed": False, "next_run": None}).startswith("Off."))
+        self.assertTrue(settings.schedule_text({"installed": True, "next_run": "24-12-2026 16:15:00"}).startswith("On:"))
     def test_stock_rows_carry_display_text(self):
         import pandas as pd
         from src.pages import stocks

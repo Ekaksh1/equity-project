@@ -153,6 +153,14 @@ class TestRecordedRuns(HistoryTest):
         self.assertEqual((row["took"], row["stocks"], row["breakouts"], row["failed"]), ("1 min 5 s", 1, 1, 1))
         self.assertEqual(row["status"], "Finished")
 
+    def test_cut_off_run_without_error_reads_plainly(self):
+        done = database.start_run("Full analysis", "dashboard", started_at="2026-12-22T09:00:00")
+        database.finish_run(done, "finished", finished_at="2026-12-22T09:01:00")
+        database.start_run("Full analysis", "dashboard", started_at="2026-12-22T10:00:00")
+        database.start_run("Full analysis", "dashboard", started_at="2026-12-22T11:00:00")  # marks the second cut off
+        statuses = [row["status"] for row in history.run_rows()]
+        self.assertEqual(statuses[1:], ["Interrupted", "Finished"])
+
 
 if __name__ == "__main__":
     unittest.main()

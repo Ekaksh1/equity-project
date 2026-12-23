@@ -75,6 +75,8 @@ a:hover {{ text-decoration: underline; text-decoration-color: {_C["accent"]}; }}
 .ledger-cols > .ledger-body {{ padding: 18px 24px 24px 0; min-width: 0; gap: 6px; }}
 .ledger-side {{ background: {_C["side"]}; border-left: 1px solid {_C["rule"]}; padding: 18px 18px 24px;
   min-height: 100%; gap: 6px; }}
+.ledger-setting {{ display: grid; grid-template-columns: minmax(140px, 200px) minmax(0, 1fr); gap: 8px 24px; }}
+@media (max-width: 960px) {{ .ledger-setting {{ grid-template-columns: minmax(0, 1fr); }} }}
 @media (max-width: 820px) {{
   .ledger-cols {{ grid-template-columns: minmax(0, 1fr); }}
   .ledger-cols > .ledger-body {{ padding-right: 0; }}

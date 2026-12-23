@@ -131,12 +131,13 @@ def run_rows(limit: int = 20) -> list[dict[str, Any]]:
         finished = pd.to_datetime(r["finished_at"])
         took = "" if pd.isna(finished) or r["kind"] == "Imported" else _duration((finished - started).total_seconds())
         failed = len(json.loads(r["failures"])) if isinstance(r["failures"], str) else 0
+        error = r["error"] if isinstance(r["error"], str) else ""  # NULL reads as NaN beside text
         rows.append({
             "id": int(r["id"]),
             "started": f"{started:%d %b %Y, %H:%M}",
             "kind": r["kind"],
             "source": r["source"],
-            "status": r["status"].capitalize() + (f": {r['error']}" if r["error"] else ""),
+            "status": r["status"].capitalize() + (f": {error}" if error else ""),
             "took": took,
             "stocks": int(r["stocks"]),
             "scored": int(r["scored"]),
