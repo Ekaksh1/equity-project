@@ -28,6 +28,22 @@ class TestModels(unittest.TestCase):
         self.assertEqual(ticker.symbol, "RELIANCE.NS")
         self.assertIsNone(ticker.name)
 
+    def _fetched(self, info):
+        with patch("src.models.yf.Ticker") as mock_yf:
+            mock_yf.return_value.get_info.return_value = info
+            return EquityTicker(symbol="tcs.ns")
+
+    def test_previous_close_saved_with_a_live_price(self):
+        ticker = self._fetched({"longName": "TCS", "currentPrice": 102.0, "previousClose": 100.0})
+        self.assertEqual((ticker.current_price, ticker.previous_close), (102.0, 100.0))
+        self.assertEqual(ticker.to_dict()["previous_close"], 100.0)
+
+    def test_previous_close_left_out_without_a_live_price(self):
+        # Yahoo gave no live price, so the app shows the previous close as the price;
+        # saving it as the previous close too would show a false 0.0% day's change.
+        ticker = self._fetched({"longName": "TCS", "previousClose": 100.0})
+        self.assertEqual((ticker.current_price, ticker.previous_close), (100.0, None))
+
     def test_fundamental_analysis_f_score(self):
         dates = [pd.Timestamp("2025-03-31"), pd.Timestamp("2024-03-31")]
         financials = pd.DataFrame(

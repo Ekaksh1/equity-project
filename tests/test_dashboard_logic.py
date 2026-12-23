@@ -136,6 +136,27 @@ class TestResults(WorkbookTest):
         self.assertEqual((rows[1]["score"], rows[1]["breakout"]), (None, "2026-12-21"))
         self.assertIsNone(rows[2]["price"])
 
+    def test_day_change(self):
+        self.assertAlmostEqual(results.day_change(102.4, 100), 0.024)
+        self.assertIsNone(results.day_change(None, 100))
+        self.assertIsNone(results.day_change(100, float("nan")))
+        self.assertIsNone(results.day_change(100, 0))
+
+    def test_rows_without_previous_close_have_no_day_change(self):
+        # The fixture workbook predates the previous_close column.
+        self.assertIn("previous_close", self.df.columns)
+        rows = results.table_rows(self.df)
+        self.assertEqual([r["day"] for r in rows], [None, None, None])
+
+    def test_rows_have_day_change_and_breakout_date(self):
+        df = self.df.copy()
+        df["previous_close"] = [2500.0, 880.0, None]
+        rows = results.table_rows(df)
+        self.assertEqual(rows[0]["day"], 1.6)
+        self.assertEqual(rows[1]["day"], -0.45)
+        self.assertEqual((rows[0]["breakout_date"], rows[1]["breakout_date"]), (None, "2026-12-21"))
+        json.dumps(rows, allow_nan=False)
+
     def test_signals_and_download(self):
         rows = results.signal_rows(self.df.iloc[0])
         self.assertEqual(rows[0], ("Positive ROA", "pass", "27.0%"))

@@ -15,7 +15,7 @@ from src.config import (
 from src.models import SIGNALS
 
 NUMBER_COLUMNS = [
-    "current_price", "market_capitalization", "pe_ratio", "dividend_yield", "beta", PIOTROSKI_F1_SCORE_COLUMN,
+    "current_price", "previous_close", "market_capitalization", "pe_ratio", "dividend_yield", "beta", PIOTROSKI_F1_SCORE_COLUMN,
 ]
 TEXT_COLUMNS = ["symbol", "name", "sector", "industry", F_SCORE_STATUS_COLUMN]
 SWING_SHEET = "Swings_5"
@@ -106,6 +106,13 @@ def format_market_cap(value: Any, symbol: str) -> str:
     return f"₹{value / 1e7:,.0f} cr" if mark == "₹" else f"{mark}{value / 1e9:,.1f}B"
 
 
+def day_change(price: Any, previous_close: Any) -> Optional[float]:
+    """Change since the previous close as a fraction (0.024 is +2.4%), or None when unknown."""
+    if price is None or previous_close is None or pd.isna(price) or pd.isna(previous_close) or previous_close <= 0:
+        return None
+    return float(price) / float(previous_close) - 1
+
+
 def table_rows(df: pd.DataFrame, watched: Optional[set[str]] = None) -> list[dict[str, Any]]:
     """Rows for the table. Numbers stay numbers so sorting works; missing values are None."""
     def number(value: Any, digits: int = 2) -> Optional[float]:
@@ -114,15 +121,18 @@ def table_rows(df: pd.DataFrame, watched: Optional[set[str]] = None) -> list[dic
     rows = []
     for _, r in df.iterrows():
         date = pd.to_datetime(r["Classic Breakout Date"], errors="coerce")
+        change = day_change(r["current_price"], r["previous_close"])
         rows.append({
             "watched": 1 if watched and r["symbol"] in watched else 0,
             "symbol": r["symbol"],
             "name": r["name"] if pd.notna(r["name"]) else "",
             "sector": r["sector"] if pd.notna(r["sector"]) else "",
             "price": number(r["current_price"]),
+            "day": None if change is None else round(change * 100, 2),
             "score": number(r[PIOTROSKI_F1_SCORE_COLUMN], 1),
             "status": r[F_SCORE_STATUS_COLUMN] if pd.notna(r[F_SCORE_STATUS_COLUMN]) else "Not scored yet",
             "breakout": ("Yes" if pd.isna(date) else f"{date:%Y-%m-%d}") if r["breakout"] else None,
+            "breakout_date": None if not r["breakout"] or pd.isna(date) else f"{date:%Y-%m-%d}",
             "pe": number(r["pe_ratio"], 1),
             "support": number(r["support"]),
             "resistance": number(r["resistance"]),

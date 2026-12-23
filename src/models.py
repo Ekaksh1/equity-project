@@ -189,6 +189,7 @@ class EquityTicker:
         industry: Optional[str] = None,
         market_capitalization: Optional[int] = None,
         current_price: Optional[float] = None,
+        previous_close: Optional[float] = None,
         volume: Optional[int] = None,
         pe_ratio: Optional[float] = None,
         dividend_yield: Optional[float] = None,
@@ -207,6 +208,7 @@ class EquityTicker:
         self.industry = industry
         self.market_capitalization = market_capitalization
         self.current_price = current_price
+        self.previous_close = previous_close
         self.volume = volume
         self.pe_ratio = pe_ratio
         self.dividend_yield = dividend_yield
@@ -229,6 +231,8 @@ class EquityTicker:
             self.industry = info.get("industry")
             self.market_capitalization = info.get("marketCap")
             self.current_price = info.get("currentPrice") or info.get("previousClose")
+            # Only with a live price: otherwise the price above is the previous close itself.
+            self.previous_close = info.get("previousClose") if info.get("currentPrice") else None
             self.volume = info.get("volume")
             self.pe_ratio = info.get("trailingPE")
             self.dividend_yield = info.get("dividendYield")
@@ -286,6 +290,7 @@ class EquityTicker:
             "industry": self.industry,
             "market_capitalization": self.market_capitalization,
             "current_price": self.current_price,
+            "previous_close": self.previous_close,
             "volume": self.volume,
             "pe_ratio": self.pe_ratio,
             "dividend_yield": self.dividend_yield,

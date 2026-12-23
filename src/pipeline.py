@@ -130,7 +130,7 @@ def _exclusive_run() -> Iterator[None]:
 
 
 INFO_COLUMNS = [
-    "name", "sector", "industry", "market_capitalization", "current_price",
+    "name", "sector", "industry", "market_capitalization", "current_price", "previous_close",
     "volume", "pe_ratio", "dividend_yield", "beta", "updated_at",
 ]
 
