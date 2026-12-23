@@ -84,11 +84,13 @@ def track_page():
         refresh.disable()
         try:
             measured = await run.io_bound(track.update)
-            ui.notify(f"Measured {measured} signals" if measured else "Nothing left to measure", color="positive")
+            message, kind = (f"Measured {measured} signals" if measured else "Nothing left to measure"), "positive"
         except Exception as e:
-            ui.notify(f"Could not update: {e}", color="negative", multi_line=True)
-        finally:
-            refresh.enable()
+            message, kind = f"Could not update: {e}", "negative"
+        if body.is_deleted:
+            return  # you left the page
+        ui.notify(message, color=kind, multi_line=True)
+        refresh.enable()
         draw()
 
     refresh.on_click(update)

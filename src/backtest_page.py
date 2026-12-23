@@ -97,13 +97,15 @@ def backtest_page():
         note = ui.notification("Running the backtest...", spinner=True, timeout=None)
         try:
             await run.io_bound(backtest.run, period, backtest.Settings(hold=int(hold.value)), stocks.value or None)
-            note.message, note.spinner, note.type, note.timeout = "Backtest finished", False, "positive", 3
+            message, kind, timeout = "Backtest finished", "positive", 3
         except Exception as e:
             logger.exception("Backtest failed")
-            note.message, note.spinner, note.type, note.timeout = f"Backtest failed: {e}", False, "negative", 10
-        finally:
-            develop.enable()
-            holdout.enable()
+            message, kind, timeout = f"Backtest failed: {e}", "negative", 10
+        if body.is_deleted:
+            return  # you left the page; the report is saved and shows next time
+        note.message, note.spinner, note.type, note.timeout = message, False, kind, timeout
+        develop.enable()
+        holdout.enable()
         draw()
 
     def confirm_holdout() -> None:

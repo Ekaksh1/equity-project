@@ -464,10 +464,11 @@ def schedule_card() -> None:
 
     async def check_now() -> None:
         check_button.disable()
-        try:
-            show_check(await background.io_bound(data_check.run_check))
-        finally:
-            check_button.enable()
+        result = await background.io_bound(data_check.run_check)
+        if check_box.is_deleted:
+            return  # you left the page; the result is saved
+        show_check(result)
+        check_button.enable()
 
     check_button.on_click(check_now)
     show_check(data_check.last_result())
@@ -476,7 +477,11 @@ def schedule_card() -> None:
         try:
             info = await background.io_bound(autorun.status)
         except Exception as e:
-            state.text = f"Could not read the schedule: {e}"
+            info = e
+        if state.is_deleted:
+            return
+        if isinstance(info, Exception):
+            state.text = f"Could not read the schedule: {info}"
             return
         state.text = _schedule_text(info)
         last.text = _last_scheduled_text(info)
@@ -487,7 +492,10 @@ def schedule_card() -> None:
         try:
             await background.io_bound(autorun.install if turn_on else autorun.remove)
         except Exception as e:
-            ui.notify(str(e), color="negative", multi_line=True, timeout=0, close_button=True)
+            if not state.is_deleted:
+                ui.notify(str(e), color="negative", multi_line=True, timeout=0, close_button=True)
+            return
+        if state.is_deleted:
             return
         ui.notify("Daily run turned on" if turn_on else "Daily run turned off", color="positive")
         await refresh()
@@ -918,11 +926,14 @@ def stock_list_card() -> ui.label:
         try:
             info, warning = await background.io_bound(stock_lists.use, choice.value, refresh)
         except Exception as e:
-            ui.notify(str(e), color="negative", multi_line=True, timeout=0, close_button=True)
+            info, warning = None, e
+        if choice.is_deleted:
+            return  # you left the page; a chosen list is still saved
+        for button in (use_button, refresh_button):
+            button.enable()
+        if info is None:
+            ui.notify(str(warning), color="negative", multi_line=True, timeout=0, close_button=True)
             return
-        finally:
-            for button in (use_button, refresh_button):
-                button.enable()
         if warning:
             ui.notify(warning, color="warning", multi_line=True, timeout=0, close_button=True)
         choice.set_options(_list_options(), value=info.key)
