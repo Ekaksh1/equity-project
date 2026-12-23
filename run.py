@@ -25,6 +25,10 @@ def main():
     parser.add_argument("--mode", choices=["gui", "cli", "test"], default="gui", help="Application mode")
     parser.add_argument("--step", type=int, choices=list(STEP_NAMES.keys()), help="Run specific pipeline step (0-3)")
     parser.add_argument("--csv-file", type=str, help="Path to CSV file with stock symbols")
+    parser.add_argument(
+        "--list", choices=["nifty50", "niftynext50", "nifty100", "nifty200", "nifty500", "niftymidcap150", "niftysmallcap250"],
+        help="Use a Nifty index list instead of a CSV file (downloaded from niftyindices.com)",
+    )
     parser.add_argument("--port", type=int, default=8081, help="GUI port (default: 8081)")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="GUI host")
     parser.add_argument("--no-browser", action="store_true", help="Don't open browser")
@@ -52,12 +56,20 @@ def main():
 
     elif args.mode == "cli":
         from src.pipeline import run_full_pipeline, run_step
+        csv_path = Path(args.csv_file) if args.csv_file else None
+        if args.list:
+            if csv_path:
+                parser.error("use either --list or --csv-file, not both")
+            from src import stock_lists
+            info, warning = stock_lists.use(args.list)
+            if warning:
+                logger.warning(warning)
+            logger.info(f"Using {info.summary}")
+            csv_path = info.path
         if args.step is not None:
-            csv_path = Path(args.csv_file) if args.csv_file else None
             result = run_step(args.step, csv_path)
             logger.info(f"Step {args.step} complete: {result} records")
         else:
-            csv_path = Path(args.csv_file) if args.csv_file else None
             result = run_full_pipeline(csv_path)
             logger.info(f"Pipeline complete: {result}")
 

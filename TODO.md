@@ -31,7 +31,7 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 **Stage 2: worth opening every day**
 - [x] P1.4 Save every run. Done for history; moving working storage off Excel is still open.
 - [x] P1.2, P1.5 and P1.6 Retries, weekly reuse of financials, and batched price downloads.
-- [ ] P3.12 Built-in stock lists.
+- [x] P3.12 Built-in stock lists.
 - [ ] P1.9 Automatic run after the market closes.
 - [x] P3.13 "What changed" home page.
 
@@ -190,9 +190,12 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [ ] **P3.9 Visual clean-up (M)**: consistent buttons, calmer colours, aligned digits, active page
   highlight, mobile menu.
 - [x] **P3.11 Fix button icons** (2026-12-21): the font rule now applies to `body` only.
-- [ ] **P3.12 Built-in stock lists (M, after P0.7 and P1.6)** `[idea]`: choose Nifty 50 or Nifty 500
-  instead of uploading a CSV. Runs on 5 and 8 stocks found no breakouts, so a wider list matters.
-  Decide where the lists come from, show their date, and make them easy to refresh as members change.
+- [x] **P3.12 Built-in stock lists** (2026-12-22): the Symbols page and `--list` pick a Nifty index
+  (50, Next 50, 100, 200, 500, Midcap 150, Smallcap 250). Lists come from niftyindices.com, are saved
+  in `temp/` with their download date, and are downloaded again when chosen once a month old; a
+  failed download falls back to the saved copy. The results now hold only the stocks on the chosen
+  list (earlier results stay in the history). Not done: lists of other exchanges, and noticing when
+  NSE changes an index between downloads.
 - [x] **P3.13 "What changed" home page** (2026-12-22): the top of the dashboard compares the latest two
   finished runs: new and ended breakouts, added and removed stocks, F-Score changes with the signals
   that flipped and whether the score crossed the breakout cutoff, and stocks that could not be fetched.

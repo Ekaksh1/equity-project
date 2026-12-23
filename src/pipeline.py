@@ -159,6 +159,16 @@ def gather_equity_info(
         existing_df = pd.DataFrame()
         last_updated = {}
 
+    # The results follow the list: stocks no longer on it leave the workbook. Past
+    # results stay in the run history.
+    dropped = 0
+    if not existing_df.empty:
+        on_list = existing_df["symbol"].isin(normalized_symbols)
+        dropped = int((~on_list).sum())
+        existing_df = existing_df[on_list]
+        if dropped:
+            logger.info(f"Removed {dropped} stocks that are not on the list")
+
     to_fetch = [
         s for s in normalized_symbols
         if s not in last_updated or _is_stale(last_updated[s], max_age_hours)
@@ -186,6 +196,8 @@ def gather_equity_info(
     if failures:
         logger.warning(f"Could not fetch {len(failures)} symbols (will retry next run): {failures}")
     if not results:
+        if dropped:
+            safe_write_excel(existing_df, PROCESS_DATA_FILE_PATH)
         return 0
 
     fetched = pd.DataFrame(results).set_index("symbol")

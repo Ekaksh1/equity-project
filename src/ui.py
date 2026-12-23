@@ -5,10 +5,11 @@ from typing import Optional
 from urllib.parse import quote
 
 import pandas as pd
+from nicegui import run as background
 from nicegui import ui
 from nicegui.events import UploadEventArguments
 
-from src import changes, history, runner
+from src import changes, history, runner, stock_lists
 from src.config import (
     F1_THRESHOLD,
     F_SCORE_STATUS_COLUMN,
@@ -532,9 +533,11 @@ def home():
                         if PROCESS_DATA_FILE_PATH.exists():
                             updated = datetime.fromtimestamp(PROCESS_DATA_FILE_PATH.stat().st_mtime)
                             ui.label(f"Results last updated {updated:%d %b %Y, %H:%M}").classes("text-white/70")
+                        current = stock_lists.describe(get_current_csv_file())
+                        ui.label(f"Stock list: {current.summary}" if current else "No stock list chosen yet").classes("text-white/70")
 
                     with ui.row().classes("gap-3"):
-                        ui.button("Upload CSV", on_click=lambda: ui.navigate.to("/symbols"), icon="upload_file").classes("modern-button")
+                        ui.button("Stock list", on_click=lambda: ui.navigate.to("/symbols"), icon="list").classes("modern-button")
                         run_button = ui.button("Run Analysis", on_click=lambda: _start_run(), icon="play_arrow").classes("modern-button")
 
                 run_panel([run_button])
@@ -602,8 +605,8 @@ def home():
                     with ui.card().classes("glass-card rounded-2xl p-12 items-center w-full"):
                         ui.icon("cloud_upload", size="4rem").classes("text-gray-300 mb-4")
                         ui.label("No Analysis Data").classes("text-xl font-semibold text-gray-600 mb-2")
-                        ui.label("Upload your stock symbols to get started").classes("text-gray-500 mb-6")
-                        ui.button("Upload Symbols", on_click=lambda: ui.navigate.to("/symbols"), icon="upload").classes("modern-button")
+                        ui.label("Choose a Nifty index or upload your own symbols to get started").classes("text-gray-500 mb-6")
+                        ui.button("Choose stocks", on_click=lambda: ui.navigate.to("/symbols"), icon="list").classes("modern-button")
 
 
 def pipeline_page():
@@ -664,13 +667,15 @@ def symbols_page():
                 with ui.row().classes("items-center justify-between mb-8"):
                     with ui.column():
                         ui.label("Symbol Management").classes("text-3xl font-bold text-white")
-                        ui.label("Upload and manage your stock symbols").classes("text-white/70")
+                        ui.label("Choose a Nifty index or upload your own list").classes("text-white/70")
+
+                current_label = stock_list_card()
 
                 # Upload section
                 with ui.card().classes("glass-card rounded-2xl p-8 mb-8"):
-                    ui.label("Upload CSV File").classes("text-xl font-semibold text-gray-900 mb-6")
+                    ui.label("Or upload your own CSV").classes("text-xl font-semibold text-gray-900 mb-6")
                     with ui.row().classes("gap-4"):
-                        ui.button("Upload CSV", icon="upload_file", on_click=_open_upload_popup).classes("modern-button")
+                        ui.button("Upload CSV", icon="upload_file", on_click=lambda: _open_upload_popup(current_label)).classes("modern-button")
                         ui.button("Create Sample", icon="download", on_click=_create_sample).classes("nav-link")
 
                     with ui.card().classes("bg-gray-50 rounded-xl p-6 mt-6"):
@@ -728,26 +733,77 @@ def _download_excel(df: pd.DataFrame):
     ui.download(buffer.getvalue(), f"equity_analysis_{datetime.now():%Y%m%d_%H%M%S}.xlsx")
 
 
+def _list_options() -> dict[str, str]:
+    options = {}
+    for key, title in stock_lists.LISTS.items():
+        info = stock_lists.saved(key)
+        options[key] = f"{title} ({info.count} stocks, saved {info.downloaded_at:%d %b})" if info and info.downloaded_at else title
+    return options
+
+
+def _current_list_text() -> str:
+    current = stock_lists.describe(get_current_csv_file())
+    return f"Runs use: {current.summary}" if current else "No list chosen yet. Pick an index or upload a CSV."
+
+
+def stock_list_card() -> ui.label:
+    """Pick a Nifty index list. Returns the label that names the list runs use."""
+    with ui.card().classes("glass-card rounded-2xl p-8 mb-8 w-full"):
+        ui.label("Stock list").classes("text-xl font-semibold text-gray-900 mb-2")
+        current_label = ui.label(_current_list_text()).classes("text-gray-700 mb-4")
+        current = stock_lists.describe(get_current_csv_file())
+        with ui.row().classes("items-center gap-3 flex-wrap"):
+            choice = ui.select(_list_options(), value=current.key if current and current.key else "nifty50",
+                               label="Nifty index").classes("w-80")
+            use_button = ui.button("Use this list", icon="playlist_add_check").classes("modern-button")
+            refresh_button = ui.button("Download again", icon="refresh").classes("nav-link")
+        ui.label(
+            "Lists come from NSE (niftyindices.com) and are downloaded again once a month old. "
+            "The first run on Nifty 500 takes about 12 minutes; later runs about 4."
+        ).classes("text-sm text-gray-500 mt-3")
+
+    async def pick(refresh: bool) -> None:
+        for button in (use_button, refresh_button):
+            button.disable()
+        try:
+            info, warning = await background.io_bound(stock_lists.use, choice.value, refresh)
+        except Exception as e:
+            ui.notify(str(e), color="negative", multi_line=True, timeout=0, close_button=True)
+            return
+        finally:
+            for button in (use_button, refresh_button):
+                button.enable()
+        if warning:
+            ui.notify(warning, color="warning", multi_line=True, timeout=0, close_button=True)
+        choice.set_options(_list_options(), value=info.key)
+        current_label.text = _current_list_text()
+        ui.notify(f"Runs now use {info.summary}", color="positive")
+
+    use_button.on_click(lambda: pick(False))
+    refresh_button.on_click(lambda: pick(True))
+    return current_label
+
+
 def _start_run(step: Optional[int] = None):
     csv = get_current_csv_file()
     if csv is None and step in (None, 0):
-        ui.notify("No CSV file found. Upload one first.", color="negative")
+        ui.notify("No stock list chosen. Pick one on the Symbols page.", color="negative")
         return
     if not runner.start(step, csv):
         ui.notify("An analysis is already running.", color="warning")
 
 
-def _open_upload_popup():
+def _open_upload_popup(current_label: Optional[ui.label] = None):
     with ui.dialog() as dialog, ui.card().classes("w-96 rounded-2xl"):
         ui.label("Upload CSV File").classes("text-xl font-bold mb-4")
-        ui.upload(label="Choose CSV File", on_upload=lambda e: _handle_popup_upload(e, dialog), auto_upload=True, multiple=False).props('accept=".csv"')
+        ui.upload(label="Choose CSV File", on_upload=lambda e: _handle_popup_upload(e, dialog, current_label), auto_upload=True, multiple=False).props('accept=".csv"')
         with ui.expansion("Example CSV Format", icon="info"):
             ui.code("SYMBOL\nRELIANCE\nTCS\nINFY\nHDFC\nWIPRO").classes("text-xs bg-gray-100 p-2 rounded")
         ui.button("Cancel", on_click=dialog.close).classes("nav-link")
     dialog.open()
 
 
-async def _handle_popup_upload(event: UploadEventArguments, dialog):
+async def _handle_popup_upload(event: UploadEventArguments, dialog, current_label: Optional[ui.label] = None):
     try:
         if event.file.size() == 0:
             ui.notify("File is empty", color="negative")
@@ -781,6 +837,8 @@ async def _handle_popup_upload(event: UploadEventArguments, dialog):
         df = df[df["SYMBOL"].isin(valid)].drop_duplicates(subset=["SYMBOL"])
         safe_write_csv(df, file_path)
         set_uploaded_file_path(file_path)
+        if current_label is not None:
+            current_label.text = _current_list_text()
         if skipped:
             more = f" and {len(skipped) - 10} more" if len(skipped) > 10 else ""
             ui.notify(

@@ -25,7 +25,8 @@ pip install -r requirements.txt
 # Launch GUI Dashboard (default, http://localhost:8081)
 python run.py
 
-# Run complete analysis pipeline via CLI
+# Run complete analysis pipeline via CLI, on a Nifty index or your own CSV
+python run.py --mode cli --list nifty50
 python run.py --mode cli --csv-file sample_stocks.csv
 
 # Run specific pipeline steps
@@ -51,6 +52,7 @@ equity-project/
 │   ├── database.py     # SQLite run history (data/history.db)
 │   ├── history.py      # Saves each run and its results to the history
 │   ├── changes.py      # Compares the latest run with the one before
+│   ├── stock_lists.py  # Nifty index lists from niftyindices.com
 │   ├── pipeline.py     # 4-step analysis pipeline (gather, F1, breakouts, swings)
 │   ├── utils.py        # CSV/Excel I/O, validation, and rate limiting
 │   ├── runner.py       # Background runs with progress for the dashboard
@@ -76,7 +78,12 @@ since the run before: new and ended breakouts, F-Score changes and the signals b
 
 ## Symbols
 
-Write NSE symbols as they appear on the exchange, such as `RELIANCE`, `M&M` or `BAJAJ-AUTO`;
+Pick a Nifty index on the Symbols page (Nifty 50, Next 50, 100, 200, 500, Midcap 150 or
+Smallcap 250), or upload your own CSV. Index lists are downloaded from NSE's niftyindices.com,
+saved in `temp/`, and downloaded again when chosen once they are a month old. Runs use the list
+chosen last, and the results hold only the stocks on it; earlier results stay in the run history.
+
+In your own CSV, write NSE symbols as they appear on the exchange, such as `RELIANCE`, `M&M` or `BAJAJ-AUTO`;
 `.NS` is added for you. Use `RELIANCE.BO` for BSE and `AAPL.US` for US stocks.
 
 Prices use completed trading days only: during market hours today's bar is left out.
