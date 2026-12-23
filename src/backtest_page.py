@@ -7,7 +7,7 @@ from nicegui import run, ui
 from src import backtest, stock_lists, theme
 from src.config import get_logger
 from src.results import GRID, INK, MUTED
-from src.pages.common import button, empty
+from src.pages.common import button, close_then, empty
 
 logger = get_logger(__name__)
 
@@ -113,7 +113,7 @@ def backtest_tab() -> None:
                 ui.label(f"It has already been used {uses} time(s); the report will say so.").classes("down")
             with ui.row().classes("justify-end w-full gap-2").style("margin-top: 12px"):
                 ui.button("Cancel", on_click=dialog.close, color=None).props("flat no-caps").classes("ledger-text-btn")
-                button("Run it", lambda: (dialog.close(), start("holdout")), primary=True)
+                button("Run it", close_then(dialog, lambda: start("holdout")), primary=True)
         dialog.open()
 
     develop.on_click(lambda: start("development"))

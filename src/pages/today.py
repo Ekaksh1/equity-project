@@ -144,9 +144,8 @@ def _since_last_run(data: dict[str, Any], watched: set[str]) -> None:
                 for stock in sorted(found.ended_breakouts, key=lambda s: s.symbol not in watched):
                     stock_link(stock.symbol, stock.name, watched)
 
-    if found is None or found.previous is None:
-        return
-    if found.score_changes:
+    sections = views.later_sections(found)
+    if "score_changes" in sections:
         with ui.column().classes("ledger-section"):
             ui.html("<h3>Biggest F-Score changes</h3>", sanitize=False)
             ordered = views.ordered_score_changes(found, watched)
@@ -154,10 +153,10 @@ def _since_last_run(data: dict[str, Any], watched: set[str]) -> None:
             if len(ordered) > SCORE_CHANGES_SHOWN:
                 with ui.expansion(f"All {len(ordered)} F-Score changes").classes("w-full"):
                     _score_table(ordered[SCORE_CHANGES_SHOWN:], watched)
-    if found.added or found.removed or found.not_fetched:
+    if {"added", "removed", "not_fetched"} & set(sections):
         with ui.column().classes("ledger-section"):
             for title, stocks, links in (("added", found.added, True), ("removed", found.removed, False)):
-                if stocks:
+                if title in sections:
                     with ui.expansion(f"{len(stocks)} {'stock' if len(stocks) == 1 else 'stocks'} {title}").classes("w-full"):
                         with ui.row().classes("gap-3 flex-wrap"):
                             for stock in stocks:
@@ -165,7 +164,7 @@ def _since_last_run(data: dict[str, Any], watched: set[str]) -> None:
                                     stock_link(stock.symbol, stock.name, watched)
                                 else:  # no longer in the results, so there is nothing to open
                                     ui.label(stock.name or stock.symbol)
-            if found.not_fetched:
+            if "not_fetched" in sections:
                 with ui.expansion(f"Could not fetch {len(found.not_fetched)} in the latest run").classes("w-full"):
                     for symbol, reason in found.not_fetched.items():
                         ui.label(f"{symbol}: {reason}").classes("soft")
@@ -210,6 +209,8 @@ def _watching(data: dict[str, Any]) -> None:
                 with ui.column().classes("gap-0 items-end"):
                     ui.label(money(r["price"], r["symbol"]))
                     day_label(r["day"])
+                    if r["score_text"]:
+                        ui.label(r["score_text"]).classes("soft")
 
 
 def _track_record(signals: pd.DataFrame) -> None:

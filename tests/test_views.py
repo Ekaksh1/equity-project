@@ -64,6 +64,12 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(views.table_label(stock(status="Not enough data")), "Not scored")
 
 
+class UnsavedChecksTests(unittest.TestCase):
+    def test_score_without_saved_checks_is_never_0_of_9(self):
+        row = stock(score=64).drop([F_SCORE_SIGNAL_COLUMN_TEMPLATE.format(signal=n) for n in NAMES])
+        self.assertEqual(views.verdict(row), "Mixed finances: F-Score 64; the checks were not saved. No breakout.")
+
+
 class CheckTests(unittest.TestCase):
     def test_grouped_in_signal_order(self):
         rows = [(NAMES[0], "pass", "a"), (NAMES[1], "fail", "b"), (NAMES[2], "unknown", ""), (NAMES[3], "fail", "d")]
@@ -141,6 +147,12 @@ class WatchRowTests(unittest.TestCase):
                          ("Alpha", "Buy below 90", 100.0, False))
         self.assertEqual((rows[1]["symbol"], rows[1]["price"], rows[1]["score"], rows[1]["missing"]),
                          ("Z.NS", None, None, True))
+
+    def test_score_text(self):
+        watchlist = pd.DataFrame({"symbol": ["A.NS", "Z.NS"], "note": ["", ""]})
+        rows = views.watch_rows(watchlist, frame())
+        self.assertTrue(rows[0]["score_text"].startswith("F-Score "))
+        self.assertEqual(rows[1]["score_text"], "")
 
     def test_no_results_at_all(self):
         rows = views.watch_rows(pd.DataFrame({"symbol": ["A.NS"], "note": [None]}), None)
@@ -245,6 +257,20 @@ class TodayStateTests(unittest.TestCase):
         self.assertEqual(views.today_state(True, False, 0), "no_results")
         self.assertEqual(views.today_state(True, True, 1), "one_run")
         self.assertEqual(views.today_state(True, True, 2), "ready")
+
+
+
+class LaterSectionTests(unittest.TestCase):
+    def test_first_run_still_lists_stocks_not_fetched(self):
+        found = RunChanges(latest={}, not_fetched={"X.NS": "No data"})
+        self.assertEqual(views.later_sections(found), ["not_fetched"])
+
+    def test_second_run_shows_every_part_that_has_something(self):
+        found = RunChanges(latest={}, previous={}, added=[Stock("A.NS", "A")], not_fetched={"X.NS": "No data"})
+        self.assertEqual(views.later_sections(found), ["added", "not_fetched"])
+
+    def test_nothing(self):
+        self.assertEqual(views.later_sections(None), [])
 
 
 if __name__ == "__main__":

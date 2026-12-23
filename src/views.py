@@ -73,7 +73,10 @@ def verdict(stock: pd.Series) -> str:
     passes = sum(result == "pass" for _, result, _ in rows)
     unknown = sum(result == "unknown" for _, result, _ in rows)
     band = "Strong" if score >= STRONG else "Weak" if score < WEAK else "Mixed"
-    checks = f"{passes} of {len(SIGNALS)} checks pass" + (f", {unknown} not known" if unknown else "")
+    if rows:
+        checks = f"{passes} of {len(SIGNALS)} checks pass" + (f", {unknown} not known" if unknown else "")
+    else:  # an older or imported workbook: the score without the nine results behind it
+        checks = f"F-Score {score:g}; the checks were not saved"
     flag = stock.get("breakout")
     if not _missing(flag) and bool(flag):
         date = short_date(stock.get("Classic Breakout Date"))
@@ -138,10 +141,13 @@ def watch_rows(watchlist: pd.DataFrame, df: Optional[pd.DataFrame]) -> list[dict
         symbol = item["symbol"]
         note = "" if _missing(item.get("note")) else str(item.get("note"))
         if symbol in latest.index:
-            rows.append({"symbol": symbol, **_row_basics(latest.loc[symbol]), "note": note, "missing": False})
+            stock = latest.loc[symbol]
+            basics = _row_basics(stock)
+            score_text = f"F-Score {basics['score']:g}" if basics["score"] is not None else (table_label(stock) or "")
+            rows.append({"symbol": symbol, **basics, "score_text": score_text, "note": note, "missing": False})
         else:
             rows.append({"symbol": symbol, "name": "", "score": None, "price": None, "day": None,
-                         "note": note, "missing": True})
+                         "score_text": "", "note": note, "missing": True})
     return rows
 
 
@@ -264,3 +270,16 @@ def change_summary(changes: RunChanges, watched: set[str]) -> str:
     if changes.removed:
         parts.append(_plural(len(changes.removed), "stock", "stocks") + " removed.")
     return " ".join(parts)
+
+
+def later_sections(changes: Optional[RunChanges]) -> list[str]:
+    """Which lower parts of "Since the last run" have something to show, in page order.
+    Stocks that could not be fetched are listed even after the first run."""
+    if changes is None:
+        return []
+    parts = []
+    if changes.previous is not None:
+        parts += [name for name in ("score_changes", "added", "removed") if getattr(changes, name)]
+    if changes.not_fetched:
+        parts.append("not_fetched")
+    return parts

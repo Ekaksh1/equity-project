@@ -28,6 +28,18 @@ class PageModuleTests(unittest.TestCase):
         self.assertEqual(list(STEP_NAMES.values()), ["Company info", "F-Scores", "Breakouts", "Swing levels"])
         self.assertIn("STEP_NAMES.items()", Path(__file__).resolve().parent.parent.joinpath("src/pages/settings.py").read_text(encoding="utf-8"))
 
+    def test_close_then_awaits_the_action(self):
+        import asyncio
+        from unittest.mock import MagicMock
+        from src.pages.common import close_then
+        dialog, ran = MagicMock(), []
+
+        async def action():
+            ran.append(True)
+        asyncio.run(close_then(dialog, action)())
+        dialog.close.assert_called_once()
+        self.assertEqual(ran, [True])
+
     def test_schedule_wording(self):
         from src.pages import settings
         self.assertTrue(settings.schedule_text({"installed": False, "next_run": None}).startswith("Off."))

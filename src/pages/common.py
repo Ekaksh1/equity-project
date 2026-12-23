@@ -1,7 +1,7 @@
 """Small building blocks the pages share: ruled tables, stock links, score bars, figures."""
 
 from contextlib import contextmanager
-from typing import Any, Iterator, Optional
+from typing import Any, Awaitable, Callable, Iterator, Optional
 from urllib.parse import quote
 
 from nicegui import ui
@@ -89,3 +89,12 @@ def button(text: str, on_click=None, primary: bool = False) -> ui.button:
 
 def empty(message: str) -> None:
     ui.label(message).classes("soft")
+
+
+def close_then(dialog: Any, action: Callable[[], Awaitable[Any]]) -> Callable[[], Awaitable[None]]:
+    """A click handler that closes a dialog and then runs ``action``, awaiting it.
+    A lambda returning (dialog.close(), action()) would drop the coroutine unrun."""
+    async def handler() -> None:
+        dialog.close()
+        await action()
+    return handler
