@@ -15,7 +15,7 @@ For one person on their own PC, so no accounts, hosting or marketing pages.
 Goal: the app opens on a short list of what changed today and why each stock is on it.
 
 **Do first**
-- [ ] P1.1 Git remote, because the only copy of the history is in this folder.
+- [x] P1.1 Git remote: public on GitHub, both branches pushed.
 
 **Stage 1: pleasant to use**
 - [x] P1.3 Run in the background with progress, so the app no longer freezes.
@@ -73,9 +73,10 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 
 ## P1: Dependable data and runs
 
-- [ ] **P1.1 Add a private git remote and push (S)** `[reproduced]`
-  - No remote exists. The project moved out of OneDrive to `C:\projects\equity project`
-    on 2026-12-23, so the only copy of its history is on this PC's disk.
+- [x] **P1.1 Add a git remote and push** (2026-12-23): public repository
+  https://github.com/Ekaksh1/equity-project, with `master` and `development` pushed and tracking
+  `origin`. The history was checked first: no keys, tokens or passwords, and `data/` was never
+  committed. Push after each commit to keep the copy current.
 
 - [x] **P1.2 Retry downloads properly** (2026-12-22): yfinance retries dropped connections (2 tries).
   When Yahoo limits requests, the app waits 10, 30 and 90 s, then stops the whole run with a clear
