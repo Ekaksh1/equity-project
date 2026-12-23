@@ -13,6 +13,10 @@ class PageModuleTests(unittest.TestCase):
         from src.pages import stocks
         self.assertTrue(callable(stocks.stocks_page))
 
+
+    def test_performance(self):
+        from src.pages import performance
+        self.assertTrue(callable(performance.performance_page))
     def test_stock_rows_carry_display_text(self):
         import pandas as pd
         from src.pages import stocks

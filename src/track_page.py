@@ -1,4 +1,4 @@
-"""The track record page: how breakout signals did after you could have bought them."""
+"""The Track record tab: how breakout signals did after you could have bought them."""
 
 from typing import Any, Optional
 from urllib.parse import quote
@@ -8,7 +8,7 @@ from nicegui import run, ui
 
 from src import database, track
 from src.config import get_logger
-from src.ui import modern_navbar, setup_global_styles
+from src.pages.common import button, empty
 
 logger = get_logger(__name__)
 
@@ -56,17 +56,14 @@ def summary_text(row: dict[str, Any]) -> tuple[str, str]:
     )
 
 
-def track_page():
-    setup_global_styles()
-    with ui.column().classes("w-full min-h-screen"):
-        modern_navbar()
-        with ui.column().classes("main-content w-full p-6"), ui.column().classes("w-full max-w-7xl mx-auto"):
-            with ui.row().classes("items-center justify-between w-full mb-4"):
-                with ui.column():
-                    ui.label("Track record").classes("text-3xl font-bold text-white")
-                    ui.label("Each breakout from the time the app first found it, bought at the next open").classes("text-white/70")
-                refresh = ui.button("Update returns", icon="refresh").classes("modern-button")
-            body = ui.column().classes("w-full")
+def track_tab() -> None:
+    """Draw the track record in the current container."""
+    with ui.row().classes("items-start justify-between w-full gap-4"):
+        with ui.column().classes("gap-0"):
+            ui.html("<h2>Track record</h2>", sanitize=False)
+            ui.label("Each breakout from the time the app first found it, bought at the next open.").classes("soft")
+        refresh = button("Update returns")
+    body = ui.column().classes("w-full gap-0")
 
     def draw() -> None:
         body.clear()
@@ -74,11 +71,11 @@ def track_page():
             table = database.signals()
         except Exception as e:
             with body:
-                ui.label(f"Could not read the track record: {e}").classes("text-white")
+                empty(f"Could not read the track record: {e}")
             return
         with body:
-            _summary_card(table)
-            _signals_card(table)
+            _summary(table)
+            _signals(table)
 
     async def update() -> None:
         refresh.disable()
@@ -97,37 +94,42 @@ def track_page():
     draw()
 
 
-def _summary_card(table: pd.DataFrame) -> None:
-    with ui.card().classes("glass-card rounded-2xl p-8 mb-8 w-full"):
-        ui.label("Against the Nifty 50").classes("text-xl font-semibold text-gray-900 mb-1")
+def track_page() -> None:
+    """Old address: the track record is now a tab on the Performance page."""
+    from src.pages.performance import performance_page
+    performance_page("track")
+
+
+def _summary(table: pd.DataFrame) -> None:
+    with ui.column().classes("ledger-section"):
+        ui.html("<h3>Against the Nifty 50</h3>", sanitize=False)
         count = len(table)
         if count < track.MIN_SIGNALS_TO_JUDGE:
             ui.label(
                 f"{count} signals so far. With fewer than {track.MIN_SIGNALS_TO_JUDGE}, the averages below "
                 "are mostly luck, so treat them as a record, not a verdict."
-            ).classes("text-sm text-gray-600 mb-4")
+            ).classes("soft")
         else:
-            ui.label(f"{count} signals so far.").classes("text-sm text-gray-600 mb-4")
-        with ui.grid(columns=3).classes("w-full gap-6"):
+            ui.label(f"{count} signals so far.").classes("soft")
+        with ui.element("div").classes("w-full").style(
+                "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px; margin-top: 8px"):
             for row in track.summary(table):
                 headline, detail = summary_text(row)
                 with ui.column().classes("gap-1"):
-                    ui.label(headline).classes("text-lg font-semibold text-gray-900")
-                    ui.label(detail).classes("text-sm text-gray-600")
+                    ui.label(headline).classes("serif").style("font-size: 18px")
+                    ui.label(detail).classes("soft")
         ui.label(
             "Returns run from the entry open to the close 5, 20 and 60 sessions later, before costs "
             "and taxes. The Nifty 50 is measured over the same days."
-        ).classes("text-xs text-gray-500 mt-4")
+        ).classes("ledger-note")
 
 
-def _signals_card(table: pd.DataFrame) -> None:
-    with ui.card().classes("glass-card rounded-2xl p-8 w-full"):
-        ui.label("Signals").classes("text-xl font-semibold text-gray-900 mb-4")
+def _signals(table: pd.DataFrame) -> None:
+    with ui.column().classes("ledger-section"):
+        ui.html("<h3>Signals</h3>", sanitize=False)
         if table.empty:
-            ui.label(
-                "No breakouts recorded yet. Each run's breakouts are added here, and the daily "
-                "run measures them as the days pass."
-            ).classes("text-gray-600")
+            empty("No breakouts recorded yet. Each run's breakouts are added here, and the daily "
+                  "run measures them as the days pass.")
             return
         columns = [
             {"name": "symbol", "label": "Stock", "field": "symbol", "align": "left", "sortable": True},
@@ -136,7 +138,7 @@ def _signals_card(table: pd.DataFrame) -> None:
             {"name": "first_seen", "label": "First seen", "field": "first_seen", "align": "left"},
             {"name": "entry", "label": "Bought", "field": "entry", "align": "left"},
         ] + [{"name": f"r{n}", "label": f"{n} sessions", "field": f"r{n}", "align": "right"} for n in track.HORIZONS]
-        ui.label("Each return is the stock / the Nifty 50 over the same days. Click a stock for its details.").classes(
-            "text-sm text-gray-500 mb-2")
-        grid = ui.table(columns=columns, rows=signal_rows(table), row_key="key", pagination=25).props("dense flat").classes("w-full")
-        grid.on("rowClick", lambda e: ui.navigate.to(f"/results?stock={quote(e.args[1]['symbol'])}"))
+        ui.label("Each return is the stock / the Nifty 50 over the same days. Click a stock to open it.").classes("soft")
+        grid = ui.table(columns=columns, rows=signal_rows(table), row_key="key", pagination=25).props(
+            "dense flat dark wrap-cells").classes("w-full cursor-pointer")
+        grid.on("rowClick", lambda e: ui.navigate.to(f"/stocks?stock={quote(e.args[1]['symbol'])}"))

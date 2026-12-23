@@ -274,6 +274,18 @@ def pct(value: Optional[float], sign: bool = True) -> str:
     return f"{value * 100:+.2f}%" if sign else f"{value * 100:.0f}%"
 
 
+def headline(report: dict[str, Any]) -> str:
+    """A few words for the report's heading; verdict() is the sentence under it."""
+    s = report["summary"]
+    if not s.get("trades"):
+        return "No trades in this period"
+    if s.get("average_excess") is None:
+        return "No Nifty 50 prices to compare with"
+    t = s.get("t_stat")
+    side = "Ahead of the Nifty 50" if s["average_excess"] > 0 else "Behind the Nifty 50"
+    return f"{side}, but it may be luck" if t is None or abs(t) < 2 else side
+
+
 def verdict(report: dict[str, Any]) -> str:
     """One plain sentence on what the numbers say, good or bad."""
     s = report["summary"]

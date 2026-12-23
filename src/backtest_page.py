@@ -1,4 +1,4 @@
-"""The Backtest page: how the breakout rule did on past prices, after costs."""
+"""The Backtest tab: how the breakout rule did on past prices, after costs."""
 
 from typing import Any
 
@@ -7,7 +7,7 @@ from nicegui import run, ui
 from src import backtest, stock_lists, theme
 from src.config import get_logger
 from src.results import GRID, INK, MUTED
-from src.ui import modern_navbar, setup_global_styles
+from src.pages.common import button, empty
 
 logger = get_logger(__name__)
 
@@ -52,30 +52,24 @@ def trade_rows(report: dict[str, Any]) -> list[dict[str, Any]]:
     } for t in report["trades"]]
 
 
-def backtest_page():
-    setup_global_styles()
-    with ui.column().classes("w-full min-h-screen"):
-        modern_navbar()
-        with ui.column().classes("main-content w-full p-6"), ui.column().classes("w-full max-w-7xl mx-auto"):
-            ui.label("Backtest").classes("text-3xl font-bold text-white")
-            ui.label("The Classic Breakout rule on past prices: bought at the next open, after costs, "
-                     "against the Nifty 50").classes("text-white/70 mb-4")
-            with ui.card().classes("glass-card rounded-2xl p-8 mb-8 w-full"):
-                ui.label("Run").classes("text-xl font-semibold text-gray-900 mb-2")
-                chosen = stock_lists.describe(backtest.get_current_csv_file())
-                options = {"": f"Chosen list ({chosen.title})" if chosen else "Nifty 100 (no list chosen)"}
-                options.update(stock_lists.LISTS)
-                with ui.row().classes("items-end gap-4 flex-wrap"):
-                    stocks = ui.select(options, value="", label="Stocks").classes("min-w-[220px]")
-                    hold = ui.select(HOLDS, value=20, label="Hold each trade").classes("min-w-[220px]")
-                    develop = ui.button("Run on 2016-2022", icon="science").classes("modern-button")
-                    holdout = ui.button("Run on 2023 onwards", icon="lock_open").props("outline").classes("nav-link")
-                ui.label(
-                    "Try ideas on 2016-2022 only. 2023 onwards is kept aside for one final check: once you "
-                    "have looked at it, changing the rule and looking again no longer tests anything. "
-                    "The first run downloads about ten years of prices, which takes a minute."
-                ).classes("text-sm text-gray-500 mt-3")
-            body = ui.column().classes("w-full")
+def backtest_tab() -> None:
+    """Draw the backtest controls and the latest reports in the current container."""
+    ui.html("<h2>Backtest</h2>", sanitize=False)
+    ui.label("The breakout rule on past prices: bought at the next open, after costs, against the Nifty 50.").classes("soft")
+    chosen = stock_lists.describe(backtest.get_current_csv_file())
+    options = {"": f"Chosen list ({chosen.title})" if chosen else "Nifty 100 (no list chosen)"}
+    options.update(stock_lists.LISTS)
+    with ui.row().classes("items-center gap-3 flex-wrap w-full").style("margin-top: 10px"):
+        stocks = ui.select(options, value="").props("dense dark outlined").classes("min-w-[220px]")
+        hold = ui.select(HOLDS, value=20).props("dense dark outlined").classes("min-w-[200px]")
+        develop = button("Run on 2016-2022", primary=True)
+        holdout = ui.button("Run on 2023 onwards", color=None).props("flat no-caps").classes("ledger-text-btn")
+    ui.label(
+        "Try ideas on 2016-2022 only. 2023 onwards is kept aside for one final check: once you "
+        "have looked at it, changing the rule and looking again no longer tests anything. "
+        "The first run downloads about ten years of prices, which takes a minute."
+    ).classes("ledger-note")
+    body = ui.column().classes("w-full gap-0")
 
     def draw() -> None:
         body.clear()
@@ -84,12 +78,11 @@ def backtest_page():
             for period, title in (("holdout", "2023 onwards (kept aside)"), ("development", "2016-2022")):
                 report = backtest.latest(period)
                 if report:
-                    _report_card(report, title)
+                    _report(report, title)
                     shown = True
             if not shown:
-                with ui.card().classes("glass-card rounded-2xl p-8 w-full"):
-                    ui.label("No backtest yet. Pick the stocks and the holding time, then run it on 2016-2022.").classes(
-                        "text-gray-600")
+                with ui.column().classes("ledger-section"):
+                    empty("No backtest yet. Pick the stocks and the holding time, then run it on 2016-2022.")
 
     async def start(period: str) -> None:
         develop.disable()
@@ -111,17 +104,16 @@ def backtest_page():
     def confirm_holdout() -> None:
         uses = sum(1 for entry in backtest.read_log() if entry["period"] == "holdout")
         with ui.dialog() as dialog, ui.card().classes("p-6 max-w-lg"):
-            ui.label("Use the kept-aside years?").classes("text-lg font-semibold")
+            ui.html("<h3>Use the kept-aside years?</h3>", sanitize=False)
             ui.label(
                 "Run this once, when you are done changing the rule on 2016-2022. If the result "
                 "makes you change the rule and run it again, the second answer is no longer a fair test."
-            ).classes("text-sm text-gray-700")
+            )
             if uses:
-                ui.label(f"It has already been used {uses} time(s); the report will say so.").classes(
-                    "text-sm text-amber-800 mt-2")
-            with ui.row().classes("justify-end w-full mt-4 gap-2"):
-                ui.button("Cancel", on_click=dialog.close).props("flat")
-                ui.button("Run it", on_click=lambda: (dialog.close(), start("holdout"))).classes("modern-button")
+                ui.label(f"It has already been used {uses} time(s); the report will say so.").classes("down")
+            with ui.row().classes("justify-end w-full gap-2").style("margin-top: 12px"):
+                ui.button("Cancel", on_click=dialog.close, color=None).props("flat no-caps").classes("ledger-text-btn")
+                button("Run it", lambda: (dialog.close(), start("holdout")), primary=True)
         dialog.open()
 
     develop.on_click(lambda: start("development"))
@@ -129,40 +121,46 @@ def backtest_page():
     draw()
 
 
+def backtest_page() -> None:
+    """Old address: the backtest is now a tab on the Performance page."""
+    from src.pages.performance import performance_page
+    performance_page("backtest")
+
+
 def _stat(headline: str, detail: str) -> None:
-    with ui.column().classes("gap-1"):
-        ui.label(headline).classes("text-lg font-semibold text-gray-900")
-        ui.label(detail).classes("text-sm text-gray-600")
+    with ui.column().classes("gap-0"):
+        ui.label(headline).classes("serif").style("font-size: 20px")
+        ui.label(detail).classes("soft")
 
 
-def _report_card(report: dict[str, Any], title: str) -> None:
+def _report(report: dict[str, Any], title: str) -> None:
     s, hold_ = report["summary"], report["buy_and_hold"]
-    with ui.card().classes("glass-card rounded-2xl p-8 mb-8 w-full"):
-        ui.label(f"{title}: {report['universe']}, held {report['settings']['hold']} sessions").classes(
-            "text-xl font-semibold text-gray-900")
+    with ui.column().classes("ledger-section"):
+        ui.label(f"{title}: {report['universe']}, held {report['settings']['hold']} sessions").classes("soft")
+        ui.html(f"<h2>{backtest.headline(report)}</h2>", sanitize=True)
+        ui.label(backtest.verdict(report))
         ui.label(f"Run {report['at'].replace('T', ' ')[:16]}; {report['from']} to {report['to']}; "
-                 f"cost {report['settings']['cost'] * 100:.2f}% each way").classes("text-sm text-gray-500 mb-3")
-        ui.label(backtest.verdict(report)).classes("text-gray-900 mb-4")
+                 f"cost {report['settings']['cost'] * 100:.2f}% each way").classes("ledger-note")
         if s.get("trades"):
-            with ui.grid(columns=4).classes("w-full gap-6"):
+            with ui.element("div").classes("w-full").style(
+                    "display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; margin: 10px 0"):
                 _stat(f"{s['trades']} trades", f"in {s['stocks']} stocks; {backtest.pct(s['won'], sign=False)} made money")
                 _stat(f"{backtest.pct(s['average_net'])} a trade",
-                      f"after costs (median {backtest.pct(s['median_net'])}); Nifty 50 same days {backtest.pct(s['average_nifty'])}")
-                months = (f"ahead in {backtest.pct(s['months_beat_nifty'], sign=False)} of {s['months']} months"
-                          if s.get("months") else "")
-                _stat(f"{backtest.pct(s['average_excess'])} vs Nifty",
-                      f"beat it in {backtest.pct(s['beat_nifty'], sign=False)} of trades; {months}")
+                      f"after costs (median {backtest.pct(s['median_net'])})")
+                _stat(f"{backtest.pct(s['average_nifty'])} Nifty 50",
+                      f"over the same days; ahead in {backtest.pct(s['months_beat_nifty'], sign=False)} of {s['months']} months"
+                      if s.get("months") else "over the same days")
                 if hold_:
                     _stat(f"{backtest.pct(hold_['per_year'])} a year",
                           f"Nifty 50 buy-and-hold, {backtest.pct(hold_['total'])} in all")
         if report["by_year"]:
-            ui.label("Average gap to the Nifty 50, by year of entry").classes("font-semibold text-gray-900 mt-6")
-            ui.echart(year_options(report["by_year"])).classes("w-full").style("height: 240px")
-        with ui.column().classes("gap-1 mt-4"):
+            ui.html("<h3 style='margin-top:8px'>Ahead of or behind the Nifty 50, by year</h3>", sanitize=False)
+            ui.echart(theme.chart(year_options(report["by_year"]))).classes("w-full").style("height: 240px")
+        with ui.column().classes("gap-1"):
             for note in backtest.caveats(report):
-                ui.label(f"• {note}").classes("text-sm text-gray-600")
+                ui.label(note).classes("ledger-note")
         if report["trades"]:
-            with ui.expansion(f"All {len(report['trades'])} trades").classes("w-full mt-4"):
+            with ui.expansion(f"All {len(report['trades'])} trades").classes("w-full"):
                 columns = [
                     {"name": "symbol", "label": "Stock", "field": "symbol", "align": "left", "sortable": True},
                     {"name": "entry", "label": "Bought", "field": "entry", "align": "left", "sortable": True},
@@ -174,4 +172,4 @@ def _report_card(report: dict[str, Any], title: str) -> None:
                      ":sort": "(a, b, rowA, rowB) => rowA.excess_value - rowB.excess_value"},
                 ]
                 ui.table(columns=columns, rows=trade_rows(report), row_key="key", pagination=25).props(
-                    "dense flat").classes("w-full")
+                    "dense flat dark").classes("w-full")

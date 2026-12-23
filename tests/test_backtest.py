@@ -124,5 +124,21 @@ class TestRunAndLog(unittest.TestCase):
         self.assertIn("trailed", backtest.verdict(report))
 
 
+
+class TestHeadline(unittest.TestCase):
+    def report(self, **summary):
+        return {"summary": {"trades": 10, **summary}}
+
+    def test_ahead_but_maybe_luck(self):
+        self.assertEqual(backtest.headline(self.report(average_excess=0.0075, t_stat=1.03)),
+                         "Ahead of the Nifty 50, but it may be luck")
+
+    def test_clearly_behind(self):
+        self.assertEqual(backtest.headline(self.report(average_excess=-0.01, t_stat=-2.5)), "Behind the Nifty 50")
+
+    def test_no_trades_or_no_nifty(self):
+        self.assertEqual(backtest.headline({"summary": {}}), "No trades in this period")
+        self.assertEqual(backtest.headline(self.report(average_excess=None)), "No Nifty 50 prices to compare with")
+
 if __name__ == "__main__":
     unittest.main()
