@@ -23,7 +23,7 @@ def validate_project_structure() -> tuple[bool, list[str]]:
 def main():
     parser = argparse.ArgumentParser(prog="run.py", description="Equity Analysis Application")
     parser.add_argument(
-        "--mode", choices=["gui", "cli", "test", "scheduled", "check-data"], default="gui",
+        "--mode", choices=["gui", "cli", "test", "scheduled", "check-data", "backtest"], default="gui",
         help="Application mode; 'scheduled' runs a full analysis only if one is due after the NSE close; "
              "'check-data' checks that Yahoo still sends the data the app reads",
     )
@@ -35,6 +35,9 @@ def main():
         "--list", choices=["nifty50", "niftynext50", "nifty100", "nifty200", "nifty500", "niftymidcap150", "niftysmallcap250"],
         help="Use a Nifty index list instead of a CSV file (downloaded from niftyindices.com)",
     )
+    parser.add_argument("--period", choices=["development", "holdout"], default="development",
+                        help="Backtest period: development (2016-2022) or holdout (2023 on, kept aside; use once)")
+    parser.add_argument("--hold", type=int, default=20, help="Backtest: sessions to hold each trade (default: 20)")
     parser.add_argument("--port", type=int, default=8081, help="GUI port (default: 8081)")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="GUI host")
     parser.add_argument("--no-browser", action="store_true", help="Don't open browser")
@@ -69,6 +72,12 @@ def main():
             logger.info(f"The analysis now runs {autorun.run_time_text()}.")
         else:
             autorun.remove()
+        return
+
+    if args.mode == "backtest":
+        from src import backtest
+        report = backtest.run(args.period, backtest.Settings(hold=args.hold), list_key=args.list)
+        print(backtest.report_text(report))
         return
 
     if args.mode == "check-data":

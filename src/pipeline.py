@@ -288,6 +288,28 @@ def _prefetch(symbols: list[str]) -> None:
     prefetch_prices(symbols)
 
 
+def breakout_flags(hist: pd.DataFrame, lower_window: int = 20, upper_window: int = 50) -> pd.Series:
+    """For every day, whether the Classic Breakout rule fires at that day's close.
+
+    Each day uses only that day and earlier, so the scan (latest day) and the backtest
+    (every day) share one definition. The rule:
+    - the 20-day average is above the 50-day average (an uptrend),
+    - the close was below the 20-day EMA on at least 2 of the 4 days before (a dip),
+    - the close beats every close of the 9 days before, on volume above its 20-day average.
+    """
+    close, volume = hist["Close"], hist["Volume"]
+    ema = close.ewm(span=20).mean()
+    fast = close.rolling(window=lower_window).mean()
+    slow = close.rolling(window=upper_window).mean()
+    volume_avg = volume.rolling(window=20).mean()
+    dips = (close < ema).astype(float).shift(1).rolling(4).sum()
+    recent_high = close.shift(1).rolling(9).max()
+    flags = (fast > slow) & (dips >= 2) & (close > recent_high) & (volume > volume_avg)
+    # At least max(upper_window, 20) + 10 days of history, as the scan has always required.
+    warm = pd.Series(range(len(hist)), index=hist.index) >= max(upper_window, 20) + 9
+    return (flags & warm).fillna(False).astype(bool)
+
+
 def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type: str = "Classic Breakout") -> int:
     if not PROCESS_DATA_FILE_PATH.exists():
         raise FileNotFoundError("No processed data file. Run gather_equity_info first.")
@@ -315,24 +337,7 @@ def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type
             hist = ticker.get_historical_data(years_ago=1)
             if hist is None or hist.empty or len(hist) < max(upper_window, 20) + 10:
                 continue
-            hist["EMA20"] = hist["Close"].ewm(span=20).mean()
-            hist[f"SMA{lower_window}"] = hist["Close"].rolling(window=lower_window).mean()
-            hist[f"SMA{upper_window}"] = hist["Close"].rolling(window=upper_window).mean()
-            hist["VolumeSMA20"] = hist["Volume"].rolling(window=20).mean()
-            hist = hist.dropna()
-            if len(hist) < 10:
-                continue
-            if hist[f"SMA{lower_window}"].iloc[-1] <= hist[f"SMA{upper_window}"].iloc[-1]:
-                continue
-            if (hist["Close"].iloc[-5:-1] < hist["EMA20"].iloc[-5:-1]).sum() < 2:
-                continue
-            last_close = hist["Close"].iloc[-1]
-            recent_high = hist["Close"].iloc[-10:-1].max()
-            last_volume = hist["Volume"].iloc[-1]
-            avg_volume = hist["VolumeSMA20"].iloc[-1]
-            if pd.isna(last_close) or pd.isna(recent_high) or pd.isna(last_volume) or pd.isna(avg_volume):
-                continue
-            if last_close > recent_high and last_volume > avg_volume:
+            if breakout_flags(hist, lower_window, upper_window).iloc[-1]:
                 breakouts[symbol] = pd.Timestamp(hist.index[-1]).tz_localize(None).normalize()
         except YahooRateLimited:
             raise

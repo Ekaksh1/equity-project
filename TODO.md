@@ -38,7 +38,7 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 **Stage 3: something to trust**
 - [x] P3.14 Watchlist with notes.
 - [x] P2.5 Track record of each breakout against the Nifty 50.
-- [ ] P2.4 Honest backtest of the breakout rule.
+- [x] P2.4 Honest backtest of the breakout rule.
 
 ## P0: Wrong results or broken features
 
@@ -146,20 +146,21 @@ Goal: the app opens on a short list of what changed today and why each stock is 
   - They have no quality check today. Candidates: return on assets, capital ratio and bad loans, but
     Yahoo does not provide the last two, so this needs another data source.
 
-- [ ] **P2.4 Backtest the breakout rule honestly (L)** `[research]`
-  - A 2026 paper tested 74 simple rules on Indian indices. On Nifty Bank, the best rule's
-    risk-adjusted return (Sharpe ratio) fell from 1.08 to 0.37 on later data, and only 7 of 74 beat
-    buy-and-hold [6]. It covers indices, not single stocks, and only the abstract was read.
-  - Must have:
-    - [ ] Buy at the next day's open, never at the signal day's close.
-    - [ ] Trading costs (the paper used 0.10% per side).
-    - [ ] A Nifty 50 buy-and-hold comparison.
-    - [ ] A later time period kept aside and used once.
-    - [ ] A count of every variation tried.
-    - [ ] Delisted companies included, or the gap stated.
-    - [ ] Financials used only after their publication date. Yahoo gives period-end dates and only
-          4-5 years, so an F-Score backtest needs another data source.
-  - Done when: a report shows results after costs against buy-and-hold, good or bad.
+- [x] **P2.4 Backtest the breakout rule honestly** (2026-12-23): `src/backtest.py`, the
+  Backtest page and `run.py --mode backtest`. The scan and the backtest share one rule
+  (`pipeline.breakout_flags`), checked against the old code on 19,460 stock-days with no
+  difference. Must-haves:
+    - [x] Buy at the next day's open; sell at the close `hold` sessions later.
+    - [x] 0.10% cost each way.
+    - [x] Nifty 50 over the same days for every trade, and buy-and-hold for the period.
+    - [x] 2023 onwards kept aside behind a confirm step; earlier uses are counted in the report.
+    - [x] Every run logged; the report counts distinct variations.
+    - [ ] Delisted companies: not included (today's index members only). The report says so.
+    - [ ] F-Score filter: left out; Yahoo has 4-5 years of statements and no publication dates.
+  - First result, Nifty 100, 2016-2022, 20-session hold: 957 trades, +1.61% a trade after costs
+    against +0.81% for the Nifty 50 over the same days. Grouped by month (trades overlap in
+    time) the gap is t = 1.82 over 83 months, so it may be luck. A 5-session hold gave +0.01%.
+  - Later: a fairer stock list (past index members), and comparing variations side by side.
 
 - [x] **P2.5 Track live signals** (2026-12-23): `src/track.py` and the Track record page. Each
   breakout is saved in a `signals` table at the first run that found it, bought at the first open

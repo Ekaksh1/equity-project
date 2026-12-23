@@ -5,6 +5,7 @@ from nicegui import ui
 from src import history
 from src.config import FILE_DIR, PROCESS_DATA_FILE_PATH, get_logger
 from src.results_page import results_page
+from src.backtest_page import backtest_page
 from src.track_page import track_page
 from src.ui import home, pipeline_page, symbols_page
 from src.utils import cleanup_old_uploads
@@ -28,6 +29,7 @@ def run_app(**kwargs):
     ui.page("/pipeline")(pipeline_page)
     ui.page("/symbols")(symbols_page)
     ui.page("/track")(track_page)
+    ui.page("/backtest")(backtest_page)
 
     defaults = {"title": "Equity Analysis Dashboard", "port": 8081, "host": "127.0.0.1", "favicon": "📊", "dark": False, "show": True, "reload": False}
     defaults.update(kwargs)

@@ -55,6 +55,7 @@ equity-project/
 │   ├── stock_lists.py  # Nifty index lists from niftyindices.com
 │   ├── autorun.py      # Daily automatic run after the NSE close
 │   ├── data_check.py   # Weekly check that Yahoo still sends the fields the app reads
+│   ├── backtest.py     # Backtest of the breakout rule on past prices
 │   ├── track.py        # Track record of breakout signals against the Nifty 50
 │   ├── track_page.py   # The Track record page
 │   ├── pipeline.py     # 4-step analysis pipeline (gather, F1, breakouts, swings)
@@ -104,6 +105,19 @@ after you sign in. Each start runs a full analysis of the chosen list only if no
 finished since the latest NSE close, so holidays, finished days and extra starts do
 nothing. It runs only while the PC is on; a missed day is caught up at the next sign-in
 or start. Scheduled runs appear in the run history with the source "schedule".
+
+### Backtest
+
+The Backtest page (or `python run.py --mode backtest --list nifty100 --hold 20`) tests the
+Classic Breakout rule on daily prices since 2016. Each signal is bought at the next day's open
+and sold at the close a set number of sessions later, with 0.10% cost each way, and compared
+with the Nifty 50 over the same days. Try ideas on 2016-2022 only; 2023 onwards is kept aside
+for one final check (`--period holdout`), and the report says if it has been used before.
+Every run is logged in `data/backtests/log.json`, so the report counts the variations tried.
+
+Limits: the stocks are today's index members (companies that dropped out are missing, which
+flatters the result), and there is no F-Score filter, because Yahoo has too few years of
+statements.
 
 Once a week the daily run also checks that Yahoo still sends every field and statement row
 the scores use, for TCS, Maruti and HDFC Bank; the result is on the Pipeline page, and

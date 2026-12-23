@@ -270,6 +270,7 @@ def modern_navbar():
                 ui.button("Dashboard", on_click=lambda: ui.navigate.to("/dashboard")).classes("nav-link")
                 ui.button("Results", on_click=lambda: ui.navigate.to("/results")).classes("nav-link")
                 ui.button("Track record", on_click=lambda: ui.navigate.to("/track")).classes("nav-link")
+                ui.button("Backtest", on_click=lambda: ui.navigate.to("/backtest")).classes("nav-link")
                 ui.button("Symbols", on_click=lambda: ui.navigate.to("/symbols")).classes("nav-link")
                 ui.button("Pipeline", on_click=lambda: ui.navigate.to("/pipeline")).classes("nav-link")
 
