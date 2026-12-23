@@ -1,9 +1,10 @@
-nicegui>=3.0.0
-pandas>=2.0.0
-openpyxl>=3.1.0
-numpy>=1.24.0
-yfinance>=0.2.28
-psutil>=6.0.0
-tqdm>=4.66.0
-python-dateutil>=2.8.0
-pytz>=2023.3
+# Exact versions last tested with this app. Install with: pip install -r requirements.txt
+# The allowed ranges live in pyproject.toml; after upgrading, run the tests and
+# python run.py --mode check-data, then update these numbers.
+nicegui==3.16.0
+pandas==3.0.5
+openpyxl==3.1.5
+numpy==2.5.3
+yfinance==1.7.0
+tqdm==4.70.1
+curl_cffi==0.16.3

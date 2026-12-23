@@ -9,7 +9,7 @@ from nicegui import run as background
 from nicegui import ui
 from nicegui.events import UploadEventArguments
 
-from src import autorun, changes, database, history, runner, stock_lists
+from src import autorun, changes, data_check, database, history, runner, stock_lists
 from src.config import (
     F1_THRESHOLD,
     F_SCORE_STATUS_COLUMN,
@@ -438,6 +438,38 @@ def schedule_card() -> None:
             "Uses Windows Task Scheduler, so it runs only while this PC is on; a missed day is "
             "caught up when you next sign in. It uses the stock list chosen on the Symbols page."
         ).classes("text-sm text-gray-500 mt-3")
+        ui.separator().classes("my-4")
+        ui.label("Yahoo data check").classes("font-semibold text-gray-900")
+        ui.label(
+            "Once a week the daily run checks that Yahoo still sends every field the scores use, "
+            "for TCS, Maruti and HDFC Bank."
+        ).classes("text-sm text-gray-500")
+        check_box = ui.column().classes("gap-1 mt-2")
+        check_button = ui.button("Check now", icon="fact_check").classes("nav-link mt-2")
+
+    def show_check(result) -> None:
+        check_box.clear()
+        with check_box:
+            ok = bool(result) and not result["problems"]
+            with ui.row().classes("items-center gap-2"):
+                if result:
+                    ui.icon("check_circle" if ok else "warning", size="sm").classes("text-green-700" if ok else "text-amber-700")
+                ui.label(data_check.summary(result)).classes("text-gray-800")
+            for stock, problems in (result or {}).get("problems", {}).items():
+                ui.label(f"{stock}: {'; '.join(problems)}").classes("text-sm text-amber-900")
+            if result and result["problems"]:
+                ui.label("Scores for affected stocks may be missing or wrong until the app is updated.").classes(
+                    "text-sm text-gray-600")
+
+    async def check_now() -> None:
+        check_button.disable()
+        try:
+            show_check(await background.io_bound(data_check.run_check))
+        finally:
+            check_button.enable()
+
+    check_button.on_click(check_now)
+    show_check(data_check.last_result())
 
     async def refresh() -> None:
         try:

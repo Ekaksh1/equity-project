@@ -23,8 +23,9 @@ def validate_project_structure() -> tuple[bool, list[str]]:
 def main():
     parser = argparse.ArgumentParser(prog="run.py", description="Equity Analysis Application")
     parser.add_argument(
-        "--mode", choices=["gui", "cli", "test", "scheduled"], default="gui",
-        help="Application mode; 'scheduled' runs a full analysis only if one is due after the NSE close",
+        "--mode", choices=["gui", "cli", "test", "scheduled", "check-data"], default="gui",
+        help="Application mode; 'scheduled' runs a full analysis only if one is due after the NSE close; "
+             "'check-data' checks that Yahoo still sends the data the app reads",
     )
     parser.add_argument("--install-schedule", action="store_true", help="Turn on the daily automatic run (Windows Task Scheduler)")
     parser.add_argument("--remove-schedule", action="store_true", help="Turn off the daily automatic run")
@@ -69,6 +70,14 @@ def main():
         else:
             autorun.remove()
         return
+
+    if args.mode == "check-data":
+        from src import data_check
+        result = data_check.run_check()
+        logger.info(data_check.summary(result))
+        for stock, problems in result["problems"].items():
+            logger.warning(f"{stock}: {'; '.join(problems)}")
+        sys.exit(1 if result["problems"] else 0)
 
     if args.mode == "scheduled":
         from src import autorun

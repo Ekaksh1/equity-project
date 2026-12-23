@@ -54,6 +54,7 @@ equity-project/
 │   ├── changes.py      # Compares the latest run with the one before
 │   ├── stock_lists.py  # Nifty index lists from niftyindices.com
 │   ├── autorun.py      # Daily automatic run after the NSE close
+│   ├── data_check.py   # Weekly check that Yahoo still sends the fields the app reads
 │   ├── track.py        # Track record of breakout signals against the Nifty 50
 │   ├── track_page.py   # The Track record page
 │   ├── pipeline.py     # 4-step analysis pipeline (gather, F1, breakouts, swings)
@@ -103,6 +104,11 @@ after you sign in. Each start runs a full analysis of the chosen list only if no
 finished since the latest NSE close, so holidays, finished days and extra starts do
 nothing. It runs only while the PC is on; a missed day is caught up at the next sign-in
 or start. Scheduled runs appear in the run history with the source "schedule".
+
+Once a week the daily run also checks that Yahoo still sends every field and statement row
+the scores use, for TCS, Maruti and HDFC Bank; the result is on the Pipeline page, and
+`python run.py --mode check-data` runs it on demand. The log (`logs/equity_analysis.log`) is
+moved aside at start-up once it passes 2 MB, keeping the last three.
 
 ## Symbols
 

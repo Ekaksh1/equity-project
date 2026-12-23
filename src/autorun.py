@@ -94,6 +94,13 @@ def run_if_due() -> int:
     if not due:
         return 0
 
+    try:
+        from src import data_check
+
+        data_check.check_if_due()  # weekly; problems are logged and shown on the Pipeline page
+    except Exception as e:
+        logger.warning(f"Scheduled run: could not check Yahoo's data: {e}")
+
     csv = get_current_csv_file()
     if csv is None:
         logger.error("Scheduled run: no stock list chosen. Pick one on the Symbols page.")

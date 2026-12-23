@@ -15,6 +15,7 @@ if "src.config" not in sys.modules:
     _scratch = tempfile.mkdtemp(prefix="equity-tests-")
     os.environ["DATA_DIR"] = os.path.join(_scratch, "data")
     os.environ["TEMP_DIR"] = os.path.join(_scratch, "temp")
+    os.environ["LOGS_DIR"] = os.path.join(_scratch, "logs")
     atexit.register(shutil.rmtree, _scratch, True)
 
 # Tests never download: a batch price download fails at once, and the code falls back to

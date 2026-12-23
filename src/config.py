@@ -8,7 +8,7 @@ from typing import Optional, Union
 PROJECT_ROOT: Path = Path(__file__).parent.parent.absolute()
 FILE_DIR: Path = (PROJECT_ROOT / os.getenv("TEMP_DIR", "temp")).absolute()
 DATA_DIR: Path = (PROJECT_ROOT / os.getenv("DATA_DIR", "data")).absolute()
-LOGS_DIR: Path = (PROJECT_ROOT / "logs").absolute()
+LOGS_DIR: Path = (PROJECT_ROOT / os.getenv("LOGS_DIR", "logs")).absolute()
 PROCESS_DATA_FILE_PATH: Path = (DATA_DIR / "processed_data.xlsx").absolute()
 LOG_FILE_PATH: Path = (LOGS_DIR / "equity_analysis.log").absolute()
 
@@ -112,6 +112,31 @@ def get_latest_financial_year(date: Optional[datetime] = None) -> int:
 LATEST_FINANCIAL_YEAR: int = get_latest_financial_year()
 
 
+LOG_MAX_BYTES = 2 * 1024 * 1024
+LOG_BACKUPS = 3
+
+
+def rotate_log(path: Path = LOG_FILE_PATH, max_bytes: int = LOG_MAX_BYTES, backups: int = LOG_BACKUPS) -> bool:
+    """Move a large log aside (log.1 ... log.N) before opening it. Returns True if it did.
+
+    The app and the scheduled run can both have the log open, and Windows cannot rename an
+    open file, so this runs once at start-up and quietly gives up if the file is busy.
+    """
+    try:
+        if not path.exists() or path.stat().st_size < max_bytes:
+            return False
+        oldest = path.with_name(f"{path.name}.{backups}")
+        oldest.unlink(missing_ok=True)
+        for n in range(backups - 1, 0, -1):
+            older = path.with_name(f"{path.name}.{n}")
+            if older.exists():
+                older.replace(path.with_name(f"{path.name}.{n + 1}"))
+        path.replace(path.with_name(f"{path.name}.1"))
+        return True
+    except OSError:
+        return False
+
+
 def setup_logging(level: int = logging.INFO) -> None:
     init_project_dirs()
     root_logger = logging.getLogger()
@@ -133,6 +158,7 @@ def setup_logging(level: int = logging.INFO) -> None:
         for h in root_logger.handlers
     )
     if not has_file:
+        rotate_log()
         file_handler = logging.FileHandler(LOG_FILE_PATH, encoding="utf-8")
         file_handler.setFormatter(formatter)
         root_logger.addHandler(file_handler)

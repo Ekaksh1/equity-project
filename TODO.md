@@ -105,9 +105,10 @@ Goal: the app opens on a short list of what changed today and why each stock is 
   74 s with nothing saved and 35 s the next time (company info fetched again, statements and prices
   reused). Company info is now the slowest part, about 0.5 s per stock; no threads added yet.
 
-- [ ] **P1.7 Alert when Yahoo changes its data (S)** `[idea]`
-  - P0.2 went unnoticed because nothing checked the format. Add a separate live check, outside the
-    normal tests, that the expected rows exist for one IT stock, one manufacturer and one bank.
+- [x] **P1.7 Alert when Yahoo changes its data** (2026-12-23): `src/data_check.py` checks TCS,
+  Maruti and HDFC Bank for every info field, price column and statement row the app reads, and
+  that statements have two years. The daily run does it weekly; the Pipeline page shows the result
+  and has "Check now"; `run.py --mode check-data` exits 1 on problems.
 
 - [x] **P1.9 Run automatically after the market closes** (2026-12-23): `src/autorun.py` and
   `run.py --mode scheduled`, turned on from the Pipeline page or `--install-schedule`. Windows Task
@@ -217,16 +218,17 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 
 - [ ] **P4.1 Fill the test gaps (M)**: `scan_swings`, CSV upload, each page with sample data, and each
   F-Score signal checked against a hand-worked example.
-- [ ] **P4.2 Pin versions (S)**: P0.1 came from an unpinned major upgrade. Add upper limits or a lock
-  file, and keep one list of dependencies instead of two.
-- [ ] **P4.3 Set the minimum Python version to 3.11 (S)**: `tests/test_code_quality.py` needs
-  `tomllib`, but `pyproject.toml` allows 3.9. Update the docs too.
+- [x] **P4.2 Pin versions** (2026-12-23): `pyproject.toml` has upper limits on every dependency;
+  `requirements.txt` lists the exact versions last tested, and a test keeps the two in step.
+- [x] **P4.3 Set the minimum Python version to 3.11** (2026-12-23): pandas 3 needs it anyway.
 - [ ] **P4.4 Install dev tools and add CI (S, after P1.1)**: `pip install -e .[dev]`, then run ruff and
   the tests on each push. `pytest` and `ruff` are not installed in `.venv`.
 - [ ] **P4.5 Remove unused code (S)**: `psutil`, `pytz`, `python-dateutil`, the unused imports in
   `app.py`, `LATEST_FINANCIAL_YEAR`, `check_file_size`, `ValidationError` and the
   `MCAP_THRESHOLD_*` settings, unless a task above needs them.
-- [ ] **P4.6 Limit log size (S)**: use a rotating log file.
+- [x] **P4.6 Limit log size** (2026-12-23): the log is moved aside at start-up past 2 MB, keeping
+  three old ones. Not a size-based handler, because Windows cannot rename a log another process
+  has open. Tests now write their log to a throwaway folder.
 - [ ] **P4.7 Split `src/ui.py` (M)**: one file per page, while doing the P3 work.
 
 ## Not now
