@@ -65,7 +65,9 @@ class TestBreakoutDate(unittest.TestCase):
         self.assertEqual(count, 1)
         self.assertTrue(out.loc["UP.NS", "Classic Breakout"])
         self.assertFalse(out.loc["FLAT.NS", "Classic Breakout"])
-        self.assertTrue(pd.notna(out.loc["UP.NS", "Classic Breakout Date"]))
+        # Dated by the bar that broke out, not by when the scan ran.
+        last_bar = pd.Timestamp(histories["UP.NS"].index[-1]).tz_localize(None).normalize()
+        self.assertEqual(pd.Timestamp(out.loc["UP.NS", "Classic Breakout Date"]), last_bar)
         self.assertTrue(pd.isna(out.loc["FLAT.NS", "Classic Breakout Date"]))
 
 

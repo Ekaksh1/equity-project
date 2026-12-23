@@ -303,7 +303,7 @@ def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type
 
     breakout_col = BREAKOUT_TYPE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
     breakout_date_col = BREAKOUT_DATE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
-    breakouts = []
+    breakouts: dict[str, pd.Timestamp] = {}  # symbol -> date of the bar that broke out
     symbols = [s for s in eligible["symbol"].dropna().astype(str) if validate_stock_symbol(s)]
     _prefetch(symbols)
 
@@ -333,16 +333,14 @@ def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type
             if pd.isna(last_close) or pd.isna(recent_high) or pd.isna(last_volume) or pd.isna(avg_volume):
                 continue
             if last_close > recent_high and last_volume > avg_volume:
-                breakouts.append(symbol)
+                breakouts[symbol] = pd.Timestamp(hist.index[-1]).tz_localize(None).normalize()
         except YahooRateLimited:
             raise
         except Exception as e:
             logger.error(f"Error analyzing {symbol}: {e}")
 
-    breakout_mask = df["symbol"].isin(breakouts)
-    df[breakout_col] = breakout_mask
-    df[breakout_date_col] = pd.NaT
-    df.loc[breakout_mask, breakout_date_col] = pd.Timestamp.now()
+    df[breakout_col] = df["symbol"].isin(list(breakouts))
+    df[breakout_date_col] = pd.to_datetime(df["symbol"].map(breakouts))
     safe_write_excel(df, PROCESS_DATA_FILE_PATH)
     return len(breakouts)
 

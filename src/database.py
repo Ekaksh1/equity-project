@@ -16,7 +16,7 @@ import pandas as pd
 from src.config import DATA_DIR
 
 DB_PATH: Path = DATA_DIR / "history.db"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2 added signals
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -54,6 +54,21 @@ CREATE TABLE IF NOT EXISTS run_stocks (
     support REAL,
     resistance REAL,
     PRIMARY KEY (run_id, symbol)
+);
+CREATE TABLE IF NOT EXISTS signals (
+    symbol TEXT NOT NULL,
+    signal_date TEXT NOT NULL,   -- date of the price bar that broke out
+    kind TEXT NOT NULL,          -- e.g. "Classic Breakout"
+    first_seen_at TEXT NOT NULL, -- start of the first run that found it (local time)
+    first_run_id INTEGER,
+    name TEXT,
+    f_score REAL,
+    entry_date TEXT,             -- first session you could have bought at its open
+    entry_price REAL,
+    ret_5 REAL, ret_20 REAL, ret_60 REAL,          -- stock return after 5, 20, 60 sessions
+    nifty_5 REAL, nifty_20 REAL, nifty_60 REAL,    -- Nifty 50 over the same days
+    measured_at TEXT,
+    PRIMARY KEY (symbol, signal_date, kind)
 );
 CREATE TABLE IF NOT EXISTS run_swings (
     run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
@@ -113,6 +128,8 @@ def init_schema(db_path: Optional[Union[str, Path]] = None) -> None:
             conn.execute("INSERT INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
         elif int(row["value"]) > SCHEMA_VERSION:
             raise RuntimeError(f"{Path(db_path or DB_PATH).name} was made by a newer version of this app")
+        elif int(row["value"]) < SCHEMA_VERSION:
+            conn.execute("UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),))
 
 
 def start_run(
@@ -205,3 +222,41 @@ def finished_runs(limit: int = 2, db_path: Optional[Union[str, Path]] = None) ->
     with get_connection(db_path) as conn:
         rows = conn.execute("SELECT * FROM runs WHERE status = 'finished' ORDER BY id DESC LIMIT ?", (limit,))
         return [dict(row) for row in rows]
+
+
+SIGNAL_RETURN_COLUMNS = ("entry_date", "entry_price", "ret_5", "ret_20", "ret_60", "nifty_5", "nifty_20", "nifty_60")
+
+
+def record_signals(kind: str = "Classic Breakout", db_path: Optional[Union[str, Path]] = None) -> int:
+    """Add breakouts from finished runs that are not signals yet, dated by the first run that saw them."""
+    init_schema(db_path)
+    with get_connection(db_path) as conn:
+        before = conn.total_changes
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO signals (symbol, signal_date, kind, first_seen_at, first_run_id, name, f_score)
+            SELECT s.symbol, substr(s.breakout_date, 1, 10), ?, r.started_at, r.id, s.name, s.f_score
+            FROM run_stocks s JOIN runs r ON r.id = s.run_id
+            WHERE s.breakout = 1 AND s.breakout_date IS NOT NULL AND r.status = 'finished'
+            ORDER BY r.started_at, r.id
+            """,
+            (kind,),
+        )
+        return conn.total_changes - before
+
+
+def signals(db_path: Optional[Union[str, Path]] = None) -> pd.DataFrame:
+    init_schema(db_path)
+    with get_connection(db_path) as conn:
+        return pd.read_sql_query("SELECT * FROM signals ORDER BY signal_date DESC, symbol", conn)
+
+
+def save_signal_returns(symbol: str, signal_date: str, kind: str, values: dict[str, Any],
+                        db_path: Optional[Union[str, Path]] = None) -> None:
+    columns = [c for c in SIGNAL_RETURN_COLUMNS if c in values]
+    with get_connection(db_path) as conn:
+        conn.execute(
+            f"UPDATE signals SET {', '.join(f'{c} = ?' for c in columns)}, measured_at = ? "
+            "WHERE symbol = ? AND signal_date = ? AND kind = ?",
+            [values[c] for c in columns] + [_now(), symbol, signal_date, kind],
+        )

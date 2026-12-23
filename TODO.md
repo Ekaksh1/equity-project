@@ -37,7 +37,7 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 
 **Stage 3: something to trust**
 - [ ] P3.14 Watchlist with notes.
-- [ ] P2.5 Track record of each breakout against the Nifty 50.
+- [x] P2.5 Track record of each breakout against the Nifty 50.
 - [ ] P2.4 Honest backtest of the breakout rule.
 
 ## P0: Wrong results or broken features
@@ -160,9 +160,12 @@ Goal: the app opens on a short list of what changed today and why each stock is 
           4-5 years, so an F-Score backtest needs another data source.
   - Done when: a report shows results after costs against buy-and-hold, good or bad.
 
-- [ ] **P2.5 Track live signals (M, after P1.4)** `[idea]`
-  - Record each signal's price and date, then its 5, 20 and 60-day return against the Nifty 50.
-    This is free of hindsight, so start early.
+- [x] **P2.5 Track live signals** (2026-12-23): `src/track.py` and the Track record page. Each
+  breakout is saved in a `signals` table at the first run that found it, bought at the first open
+  after that, and measured 5, 20 and 60 sessions later against the Nifty 50 (Yahoo skips some index
+  days, so the previous close fills in). Updated after every finished run. Also fixed: breakouts
+  were dated by the time the scan ran, not by the price bar. Not done: costs, and breakouts on
+  days the PC was off (the scan only checks the latest bar).
 
 - [ ] **P2.6 Check data rights and rules before sharing (S)** `[research]`
   - yfinance's own notes say the Yahoo API is for personal use. SEBI requires registration to act as a

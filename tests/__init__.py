@@ -29,3 +29,4 @@ def _no_network(*args, **kwargs):
 
 
 _patch.object(_yf, "download", _no_network).start()
+_patch.object(_yf.Ticker, "history", _no_network).start()

@@ -101,6 +101,14 @@ def _finish(run_id: Optional[int], status: str, outcome: dict[str, Any], error: 
         )
     except Exception as e:
         logger.error(f"Could not save the results of run {run_id} to history: {e}")
+        return
+    if status == "finished":
+        try:
+            from src import track  # imported here: it needs the price code, history does not
+
+            track.update()
+        except Exception as e:
+            logger.error(f"Could not update the breakout track record: {e}")
 
 
 def import_workbook_once() -> None:

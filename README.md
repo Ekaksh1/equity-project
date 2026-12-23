@@ -54,6 +54,8 @@ equity-project/
 │   ├── changes.py      # Compares the latest run with the one before
 │   ├── stock_lists.py  # Nifty index lists from niftyindices.com
 │   ├── autorun.py      # Daily automatic run after the NSE close
+│   ├── track.py        # Track record of breakout signals against the Nifty 50
+│   ├── track_page.py   # The Track record page
 │   ├── pipeline.py     # 4-step analysis pipeline (gather, F1, breakouts, swings)
 │   ├── utils.py        # CSV/Excel I/O, validation, and rate limiting
 │   ├── runner.py       # Background runs with progress for the dashboard
@@ -76,6 +78,14 @@ Every run is saved to `data/history.db`, with the date, settings, result and eac
 score, signals, price, breakout and swing levels. The workbook `data/processed_data.xlsx` still
 holds the latest results. The Pipeline page lists past runs, and the top of the dashboard shows what changed
 since the run before: new and ended breakouts, F-Score changes and the signals behind them.
+
+## Track record
+
+Every breakout is recorded at the first run that finds it, and the Track record page shows
+what it did next. Each is bought at the first open after it was found (the next session's
+open, or that day's open if the run was before 09:15 IST) and measured at the close 5, 20 and
+60 sessions later, next to the Nifty 50 over the same days. Returns are before costs and
+taxes, and are updated after every run. Breakouts are dated by the price bar that broke out.
 
 ## Daily automatic run
 
