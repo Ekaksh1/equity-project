@@ -46,3 +46,5 @@ htmlcov/
 
 # Docs build
 docs/_build/
+# Design mockups
+.superpowers/

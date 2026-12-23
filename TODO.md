@@ -73,7 +73,8 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 ## P1: Dependable data and runs
 
 - [ ] **P1.1 Add a private git remote and push (S)** `[reproduced]`
-  - No remote exists. After that, move the project and `.venv` out of OneDrive.
+  - No remote exists. The project moved out of OneDrive to `C:\projects\equity project`
+    on 2026-12-23, so the only copy of its history is on this PC's disk.
 
 - [x] **P1.2 Retry downloads properly** (2026-12-22): yfinance retries dropped connections (2 tries).
   When Yahoo limits requests, the app waits 10, 30 and 90 s, then stops the whole run with a clear
