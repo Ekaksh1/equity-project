@@ -121,7 +121,7 @@ def table_rows(df: pd.DataFrame, watched: Optional[set[str]] = None) -> list[dic
     rows = []
     for _, r in df.iterrows():
         date = pd.to_datetime(r["Classic Breakout Date"], errors="coerce")
-        change = day_change(r["current_price"], r["previous_close"])
+        change = day_change(r["current_price"], r.get("previous_close"))
         rows.append({
             "watched": 1 if watched and r["symbol"] in watched else 0,
             "symbol": r["symbol"],
