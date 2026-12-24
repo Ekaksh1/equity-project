@@ -7,8 +7,9 @@ An equity screening and analysis application combining fundamental analysis (Pio
 The app has four pages, in a dark grey theme with its fonts kept in `static/fonts/`, so it
 looks the same offline:
 
-- **Today** (`/`): when the last run was and when the next is, with **Run now**; what changed
-  since the run before; today's breakouts (new ones marked); the top F-Scores; your watchlist;
+- **Today** (`/`): when the last run was and when the next is, with **Run now**. During a run
+  started there, each of the four steps shows as waiting, running, done or failed, with its
+  time and a live **Log**. Then: what changed since the run before; today's breakouts (new ones marked); the top F-Scores; your watchlist;
   and the track record so far.
 - **Stocks** (`/stocks`): every stock in one table, with quick filters (All, Breakouts,
   F-Score 70+, Watching), search, a sector filter and more filters folded away. Click a stock

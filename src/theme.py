@@ -96,6 +96,17 @@ a:hover {{ text-decoration: underline; text-decoration-color: {_C["accent"]}; }}
 .up {{ color: {_C["up"]}; }}
 .down {{ color: {_C["down"]}; }}
 .num {{ text-align: right; font-variant-numeric: tabular-nums; }}
+.run-steps {{ display: grid; grid-template-columns: 1.2em max-content max-content max-content 1fr;
+  gap: 2px 16px; align-items: baseline; font-variant-numeric: tabular-nums; }}
+.run-steps .mark {{ text-align: center; }}
+.run-steps .waiting, .run-steps .not-run {{ color: {_C["soft"]}; }}
+.run-steps .running {{ color: {_C["head"]}; }}
+.run-steps .done .mark {{ color: {_C["up"]}; }}
+.run-steps .failed {{ color: {_C["down"]}; }}
+.run-log {{ font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.5;
+  white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; color: {_C["soft"]}; }}
+.run-log .warn {{ color: {CHART_SERIES["ema20"]}; }}
+.run-log .error {{ color: {_C["down"]}; }}
 
 table.ledger-table {{ width: 100%; border-collapse: collapse; }}
 .ledger-table th, .ledger-table td {{ text-align: left; padding: 7px 10px; font-weight: 500; vertical-align: top; }}

@@ -13,7 +13,7 @@ from src.changes import RunChanges
 from src.config import F_SCORE_COLUMN, F_SCORE_NOT_APPLICABLE, F_SCORE_STATUS_COLUMN
 from src.models import SIGNALS
 from src.results import day_change, signal_rows
-from src.runner import RunState
+from src.runner import LogLine, RunState
 
 STRONG, WEAK = 7, 4  # verdict bands on the 0-9 F-Score: 7-9 strong, 4-6 mixed, 0-3 weak
 CHIPS = ("all", "breakouts", "strong", "value", "watching")
@@ -214,6 +214,56 @@ def run_line(state: RunState, last_run: Optional[dict[str, Any]], list_name: str
         if upcoming:
             parts.append(f"Next run {_day_words(upcoming, now)}.")
     return " ".join(parts), True
+
+
+STEP_COUNT_WORDS = {  # step number: (one, many)
+    0: ("stock fetched", "stocks fetched"),
+    1: ("stock scored", "stocks scored"),
+    2: ("breakout", "breakouts"),
+    3: ("swing level", "swing levels"),
+}
+
+
+def _duration(seconds: Optional[float]) -> str:
+    if seconds is None:
+        return ""
+    if seconds < 1:
+        return "under 1 s"
+    whole = int(round(seconds))
+    return f"{whole} s" if whole < 60 else f"{whole // 60} min {whole % 60} s"
+
+
+def step_rows(state: RunState) -> list[tuple[str, str, str, str, str]]:
+    """For each step of the run: status, name, status word, time taken, and a detail."""
+    rows = []
+    for s in state.steps:
+        if s.status == "done" and s.count is not None:
+            one, many = STEP_COUNT_WORDS.get(s.number, ("record", "records"))
+            detail = f"{s.count} {one if s.count == 1 else many}"
+        elif s.status == "failed":
+            detail = s.error
+        elif s.status == "running" and state.total:
+            detail = f"{state.activity} {state.done} of {state.total}"
+        else:
+            detail = ""
+        rows.append((s.status, s.name, s.status.capitalize(), _duration(s.seconds), detail))
+    return rows
+
+
+STEPS_SHOWN_FOR_MINUTES = 30
+
+
+def show_steps(state: RunState, now: datetime) -> bool:
+    """Whether Today shows the step list: during a run, and for a while after one."""
+    if not state.steps:
+        return False
+    if state.running:
+        return True
+    return state.finished is not None and (now - state.finished).total_seconds() <= STEPS_SHOWN_FOR_MINUTES * 60
+
+
+def log_line_text(line: LogLine) -> str:
+    return f"{line.time}  {line.message}"
 
 
 def daily_run_since() -> Optional[str]:

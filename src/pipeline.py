@@ -53,10 +53,39 @@ logger = get_logger(__name__)
 # Called as hook(description, items_done, items_total, current_symbol).
 ProgressHook = Callable[[str, int, int, str], None]
 _progress_hook: ContextVar[Optional[ProgressHook]] = ContextVar("progress_hook", default=None)
+# Called as hook(step_number, status, value): "running" with None, "done" with the step's count,
+# or "failed" with the reason.
+StepHook = Callable[[int, str, Any], None]
+_step_hook: ContextVar[Optional[StepHook]] = ContextVar("step_hook", default=None)
 
 
 class RunInProgressError(RuntimeError):
     """Another analysis, in the dashboard or on the command line, is still running."""
+
+
+@contextmanager
+def report_steps(hook: StepHook) -> Iterator[None]:
+    """Send each step's start, end or failure to ``hook`` for pipeline calls made inside the block."""
+    token = _step_hook.set(hook)
+    try:
+        yield
+    finally:
+        _step_hook.reset(token)
+
+
+def _run_reported(step_num: int, work: Callable[[], int]) -> int:
+    hook = _step_hook.get()
+    if hook:
+        hook(step_num, "running", None)
+    try:
+        count = work()
+    except Exception as e:
+        if hook:
+            hook(step_num, "failed", str(e) or type(e).__name__)
+        raise
+    if hook:
+        hook(step_num, "done", count)
+    return count
 
 
 @contextmanager
@@ -449,13 +478,17 @@ def run_full_pipeline(csv_file_path: Optional[Union[str, Path]] = None, source: 
         set_uploaded_file_path(csv_path)
         failures: dict[str, str] = {}
         run["failures"] = failures  # same dict, so a failed run keeps them too
-        step0 = gather_equity_info(str(csv_path), failures=failures)
-        if failures and not PROCESS_DATA_FILE_PATH.exists():
-            symbol, reason = next(iter(failures.items()))
-            raise RuntimeError(f"No symbols could be fetched ({len(failures)} failed, e.g. {symbol}: {reason})")
-        step1 = calculate_f1_scores()
-        step2 = scan_breakouts()
-        step3 = scan_swings()
+        def company_info() -> int:
+            count = gather_equity_info(str(csv_path), failures=failures)
+            if failures and not PROCESS_DATA_FILE_PATH.exists():
+                symbol, reason = next(iter(failures.items()))
+                raise RuntimeError(f"No symbols could be fetched ({len(failures)} failed, e.g. {symbol}: {reason})")
+            return count
+
+        step0 = _run_reported(0, company_info)
+        step1 = _run_reported(1, calculate_f1_scores)
+        step2 = _run_reported(2, scan_breakouts)
+        step3 = _run_reported(3, scan_swings)
         run["summary"] = f"{step1} stocks scored, {step2} breakouts, {step3} swing levels"
         return {
             "step0_gathered": step0,
@@ -484,6 +517,6 @@ def run_step(
     csv_path = Path(csv_file_path) if csv_file_path else None
     with _exclusive_run(), history.recorded_run(STEP_NAMES[step_num], source, csv_path) as run:
         run["failures"] = failures
-        count = steps[step_num]()
+        count = _run_reported(step_num, steps[step_num])
         run["summary"] = f"{count} records"
         return count

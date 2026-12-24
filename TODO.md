@@ -210,8 +210,11 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [x] **P3.6 Currency and number display (S)** (2026-12-24): signs come from each stock's saved
   currency, the market-cap cutoff is in rupees with other currencies converted at Yahoo's rate, and
   number columns were already coerced when results load.
-- [ ] **P3.7 Live log and step status (M, after P1.3)**: auto-refreshing log and
-  pending / running / done / failed badges.
+- [x] **P3.7 Live log and step status (M, after P1.3)** (2026-12-24): during a run started in the
+  app, Today lists the four steps as waiting, running, done, failed or not run, with each step's
+  time and result, and a Log section with the run's last 15 lines (warnings and errors in colour),
+  refreshed every second. The list stays for 30 minutes after the run. The daily run is a
+  separate program, so Today still shows only that it is running.
 - [x] **P3.8 Dashboard summaries** (2026-12-22): graphs of the F-Score spread, stocks by sector (click a
   sector to open its stocks) and how often each signal passes. Still to do: a current breakouts list,
   and removing the cards these repeat.

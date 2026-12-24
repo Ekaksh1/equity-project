@@ -1,5 +1,6 @@
 """Today: what changed since the last run, today's breakouts and the watchlist."""
 
+import html
 from datetime import datetime
 from typing import Any, Optional
 
@@ -26,6 +27,27 @@ from src.track_page import summary_text
 
 logger = get_logger(__name__)
 SCORE_CHANGES_SHOWN = 8
+LOG_LINES_SHOWN = 15
+STEP_MARKS = {"waiting": "○", "running": "●", "done": "✓", "failed": "✗", "not run": "–"}
+
+
+def steps_html(state: runner.RunState) -> str:
+    """The run's step list: a mark, the step, its status, the time it took and a detail."""
+    cells = []
+    for status, name, word, took, detail in views.step_rows(state):
+        kind = status.replace(" ", "-")
+        cells.append("".join(
+            f'<span class="{kind}{" mark" if i == 0 else ""}">{html.escape(text)}</span>'
+            for i, text in enumerate((STEP_MARKS.get(status, ""), name, word, took, detail))))
+    return f'<div class="run-steps">{"".join(cells)}</div>' if cells else ""
+
+
+def log_html(state: runner.RunState) -> str:
+    lines = []
+    for line in state.log[-LOG_LINES_SHOWN:]:
+        kind = {"WARNING": "warn", "ERROR": "error", "CRITICAL": "error"}.get(line.level, "")
+        lines.append(f'<span class="{kind}">{html.escape(views.log_line_text(line))}</span>')
+    return f'<pre class="run-log">{chr(10).join(lines) or "Nothing logged yet."}</pre>'
 
 
 def _load() -> dict[str, Any]:
@@ -99,7 +121,11 @@ def _run_line(data: dict[str, Any]) -> None:
         run_now = button("Run now", primary=True)
     bar = ui.linear_progress(value=0, show_value=False).props("size=3px").classes("w-full")
     error = ui.label().classes("down")
-    seen = {"busy": False}
+    steps = ui.html("", sanitize=False).classes("w-full")
+    log_box = ui.expansion("Log").classes("w-full")
+    with log_box:
+        log = ui.html("", sanitize=False).classes("w-full")
+    seen = {"busy": False, "steps": None, "log": None}
 
     def start() -> None:
         _start_run()
@@ -118,6 +144,17 @@ def _run_line(data: dict[str, Any]) -> None:
         bar.set_value(state.done / state.total if state.running and state.total else 0)
         error.set_visibility(bool(state.error) and not state.running)
         error.set_text(f"The last run failed: {state.error}" if state.error else "")
+        shown = steps_html(state)
+        if shown != seen["steps"]:
+            steps.set_content(shown)
+            seen["steps"] = shown
+        visible = views.show_steps(state, datetime.now())
+        steps.set_visibility(visible)
+        log_box.set_visibility(visible)
+        logged = log_html(state)
+        if logged != seen["log"]:
+            log.set_content(logged)
+            seen["log"] = logged
         busy = state.running or since is not None
         if seen["busy"] and not busy:
             ui.navigate.reload()  # show the new results
