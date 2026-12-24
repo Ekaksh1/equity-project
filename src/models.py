@@ -220,6 +220,9 @@ class EquityTicker:
         pe_ratio: Optional[float] = None,
         dividend_yield: Optional[float] = None,
         beta: Optional[float] = None,
+        price_to_book: Optional[float] = None,
+        currency: Optional[str] = None,
+        financial_currency: Optional[str] = None,
         updated_at: Optional[datetime] = None,
         fetch: bool = True,
     ):
@@ -239,6 +242,9 @@ class EquityTicker:
         self.pe_ratio = pe_ratio
         self.dividend_yield = dividend_yield
         self.beta = beta
+        self.price_to_book = price_to_book
+        self.currency = currency  # the trading currency; prices and market cap are in it
+        self.financial_currency = financial_currency  # the statements' currency
         self.updated_at = updated_at or datetime.now()
         self.fetch_error: Optional[str] = None
         if fetch and self.name is None and self.sector is None and self.industry is None:
@@ -263,6 +269,10 @@ class EquityTicker:
             self.pe_ratio = info.get("trailingPE")
             self.dividend_yield = info.get("dividendYield")
             self.beta = info.get("beta")
+            # Yahoo gives price-to-book in the trading currency even when the statements are in another.
+            self.price_to_book = info.get("priceToBook")
+            self.currency = info.get("currency")
+            self.financial_currency = info.get("financialCurrency")
             self.updated_at = datetime.now()
             if self.name is None and self.market_capitalization is None and self.current_price is None:
                 self.fetch_error = "Yahoo returned no company data (check the symbol)"
@@ -321,6 +331,9 @@ class EquityTicker:
             "pe_ratio": self.pe_ratio,
             "dividend_yield": self.dividend_yield,
             "beta": self.beta,
+            "price_to_book": self.price_to_book,
+            "currency": self.currency,
+            "financial_currency": self.financial_currency,
             "updated_at": self.updated_at,
         }
 

@@ -64,9 +64,8 @@ BREAKOUT_TYPE_COLUMN_TEMPLATE: str = "{breakout_type}"
 BREAKOUT_DATE_COLUMN_TEMPLATE: str = "{breakout_type} Date"
 BREAKOUT_TYPE_COLUMN: str = "breakout_type"
 BREAKOUT_DATE_COLUMN: str = "breakout_date"
-# Step 1 only scores stocks above this market cap. Yahoo reports market cap in the
-# listing's own currency (INR for .NS/.BO, USD for US tickers), so 50e9 is about
-# ₹5,000 crore for NSE stocks but $50B for US stocks.
+# Step 1 only scores stocks above this market cap, in rupees: 50e9 is ₹5,000 crore.
+# Market caps in other currencies are converted with Yahoo's rate (src/currency.py).
 F1_MCAP_THRESHOLD: float = env_number("F1_MCAP_THRESHOLD", 50e9, low=0)
 # Step 0 re-fetches company info for rows whose updated_at is older than this.
 # Added to symbols written without an exchange, e.g. RELIANCE -> RELIANCE.NS. Set it to an

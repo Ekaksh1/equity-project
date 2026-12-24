@@ -28,6 +28,7 @@ from src.config import (
     get_logger,
     set_uploaded_file_path,
 )
+from src.currency import inr_rate, listing_currency
 from src.models import (
     SIGNALS,
     EquityTicker,
@@ -134,7 +135,7 @@ def _exclusive_run() -> Iterator[None]:
 
 INFO_COLUMNS = [
     "name", "sector", "industry", "market_capitalization", "current_price", "previous_close",
-    "volume", "pe_ratio", "dividend_yield", "beta", "updated_at",
+    "volume", "pe_ratio", "dividend_yield", "beta", "price_to_book", "currency", "financial_currency", "updated_at",
 ]
 
 
@@ -285,11 +286,15 @@ def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
     scored = 0
     for idx, row in _track(df.iterrows(), "Scoring", lambda item: str(item[1]["symbol"])):
         symbol, mcap = row["symbol"], row["market_capitalization"]
+        code = listing_currency(symbol, row.get("currency"))
+        rate = inr_rate(code) if pd.notna(mcap) else None
         if not validate_stock_symbol(symbol):
             set_result(idx, "Not scored: invalid symbol")
         elif pd.isna(mcap):
             set_result(idx, "Not scored: market cap unknown")
-        elif mcap <= mcap_threshold:
+        elif rate is None:
+            set_result(idx, f"Not scored: no {code} to INR rate for the market-cap cutoff")
+        elif mcap * rate <= mcap_threshold:
             set_result(idx, "Not scored: market cap below cutoff")
         elif not f_score_applies(row.get("sector"), row.get("industry")):
             set_result(idx, F_SCORE_NOT_APPLICABLE)

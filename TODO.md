@@ -65,7 +65,7 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [x] **P0.7 Accept every valid NSE symbol, and non-NSE ones** (2026-12-22): `&` is allowed, so
   `M&M` and `J&KBANK` work. Write US stocks as `AAPL.US`; Yahoo is asked for `AAPL`. The default
   suffix is the `DEFAULT_SYMBOL_SUFFIX` setting, and uploads list the symbols they skip. Checked live.
-  Note: `F1_MCAP_THRESHOLD` is in each listing's own currency, so 50e9 means $50B for US stocks (see P3.6).
+  Note: `F1_MCAP_THRESHOLD` is now in rupees for every stock (P3.6).
 
 - [x] **P0.8 Use only completed trading days** (2026-12-22): today's bar is dropped until the day is
   final (16:00 in India, 16:30 in New York), and saved prices expire at that time. Checked live during
@@ -140,13 +140,17 @@ Goal: the app opens on a short list of what changed today and why each stock is 
     saved statements the spread is 1:1, 3:2, 4:5, 5:10, 6:9, 7:8, 8:5. NESTLEIND has no usable checks:
     Yahoo gives no Net Income or revenue row for its latest year.
 
-- [ ] **P2.2 Add a value filter (M)** `[research]`
+- [x] **P2.2 Add a value filter (M)** `[research]`
   - The Indian results are mostly for value stocks: a 2015 study found high-scoring value stocks beat
     the whole value group by about 18.4% a year [3], and a 2025 thesis linked each point to about 3.7%
     higher one-year return [4]. These come from abstracts; read the full papers first.
   - This project has no value measure, and its 50e9 cutoff removes small companies, where the thesis
     found the effect was stronger.
   - Do: add price-to-book. Convert currencies first: INFY reports in USD but trades in INR `[reproduced]`.
+  - Done 2026-12-24: Yahoo's `priceToBook` is saved per stock; it is already in the trading currency
+    (INFY: 1,085 / 240.59 = 4.51), so no conversion is needed. "Value" is the cheapest fifth of the
+    list by P/B. On the Nifty 50 that is 10 stocks, P/B 0.68-1.89; ONGC and NTPC also score 7+.
+    Reading the two papers in full is still to do.
 
 - [x] **P2.3 Review the cutoffs (S)** `[code]`
   - A cutoff of 30 is about 3 points out of 9, while a 2009 Indian study defined strong as 7-9.
@@ -199,8 +203,9 @@ Goal: the app opens on a short list of what changed today and why each stock is 
   `except: pass` are gone with the redesign.
 - [x] **P3.5 Price chart** (2026-12-21): price, SMA20, SMA50, EMA20 (hidden until clicked), volume, swing
   points, support and resistance.
-- [ ] **P3.6 Currency and number display (S)**: replace the hard-coded `₹`, never add different
-  currencies together, and guard the number columns on `/results` and `/symbols`.
+- [x] **P3.6 Currency and number display (S)** (2026-12-24): signs come from each stock's saved
+  currency, the market-cap cutoff is in rupees with other currencies converted at Yahoo's rate, and
+  number columns were already coerced when results load.
 - [ ] **P3.7 Live log and step status (M, after P1.3)**: auto-refreshing log and
   pending / running / done / failed badges.
 - [x] **P3.8 Dashboard summaries** (2026-12-22): graphs of the F-Score spread, stocks by sector (click a

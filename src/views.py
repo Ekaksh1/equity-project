@@ -16,7 +16,7 @@ from src.results import day_change, signal_rows
 from src.runner import RunState
 
 STRONG, WEAK = 7, 4  # verdict bands on the 0-9 F-Score: 7-9 strong, 4-6 mixed, 0-3 weak
-CHIPS = ("all", "breakouts", "strong", "watching")
+CHIPS = ("all", "breakouts", "strong", "value", "watching")
 MAX_SCORE = 9
 
 
@@ -25,7 +25,8 @@ def score_bar_percent(score: float) -> float:
     return round(max(0.0, min(100.0, 100 * float(score) / MAX_SCORE)), 2)
 
 
-CHIP_LABELS = {"all": "All", "breakouts": "Breakouts", "strong": "F-Score 7+", "watching": "Watching"}
+CHIP_LABELS = {"all": "All", "breakouts": "Breakouts", "strong": "F-Score 7+", "value": "Value",
+               "watching": "Watching"}
 MINUS = "\u2212"
 _DAY_FIRST = re.compile(r"^\d{1,2}[-/.]\d{1,2}[-/.]\d{4}")
 
@@ -111,6 +112,8 @@ def chip_filter(df: pd.DataFrame, chip: str, watched: set[str]) -> pd.DataFrame:
         return df[df["breakout"].eq(True)]
     if chip == "strong":
         return df[pd.to_numeric(df[F_SCORE_COLUMN], errors="coerce") >= STRONG]
+    if chip == "value":
+        return df[df["value"].eq(True)] if "value" in df.columns else df.iloc[0:0]
     return df[df["symbol"].isin(watched)]
 
 
@@ -126,6 +129,7 @@ def _row_basics(r: Any) -> dict[str, Any]:
         "score": None if _missing(score) else float(score),
         "price": None if _missing(price) else float(price),
         "day": None if change is None else round(change * 100, 2),
+        "currency": None if _missing(r.get("currency")) else str(r.get("currency")),
     }
 
 
@@ -154,7 +158,7 @@ def watch_rows(watchlist: pd.DataFrame, df: Optional[pd.DataFrame]) -> list[dict
             score_text = f"F-Score {basics['score']:g}" if basics["score"] is not None else (table_label(stock) or "")
             rows.append({"symbol": symbol, **basics, "score_text": score_text, "note": note, "missing": False})
         else:
-            rows.append({"symbol": symbol, "name": "", "score": None, "price": None, "day": None,
+            rows.append({"symbol": symbol, "name": "", "score": None, "price": None, "day": None, "currency": None,
                          "score_text": "", "note": note, "missing": True})
     return rows
 

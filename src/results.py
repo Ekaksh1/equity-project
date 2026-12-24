@@ -1,6 +1,7 @@
 """Loads, filters and shapes analysis results for the dashboard. No UI code."""
 
 import json
+import math
 from typing import Any, Optional
 
 import pandas as pd
@@ -13,13 +14,14 @@ from src.config import (
     PROCESS_DATA_FILE_PATH,
     WEIGHTED_SCORE_COLUMN,
 )
+from src.currency import currency_sign, listing_currency
 from src.models import SIGNALS, with_standard_scores
 
 NUMBER_COLUMNS = [
     "current_price", "previous_close", "market_capitalization", "pe_ratio", "dividend_yield", "beta", F_SCORE_COLUMN,
-    WEIGHTED_SCORE_COLUMN,
+    WEIGHTED_SCORE_COLUMN, "price_to_book",
 ]
-TEXT_COLUMNS = ["symbol", "name", "sector", "industry", F_SCORE_STATUS_COLUMN]
+TEXT_COLUMNS = ["symbol", "name", "sector", "industry", F_SCORE_STATUS_COLUMN, "currency"]
 SWING_SHEET = "Swings_5"
 
 # Chart colours: a colourblind-safe set, always used for the same line.
@@ -41,6 +43,7 @@ def load_results() -> tuple[pd.DataFrame, pd.DataFrame]:
         if col not in df.columns:
             df[col] = None
     df["breakout"] = df["Classic Breakout"].eq(True)
+    df["value"] = cheapest_fifth(df["price_to_book"])
     # The scan keeps only lows below and highs above the last price, so the nearest are these.
     lows = swings[swings["Swing Type"] == "swing_low"].groupby("symbol")["Swing Price"].max()
     highs = swings[swings["Swing Type"] == "swing_high"].groupby("symbol")["Swing Price"].min()
@@ -49,12 +52,25 @@ def load_results() -> tuple[pd.DataFrame, pd.DataFrame]:
     return df, swings
 
 
+def cheapest_fifth(price_to_book: pd.Series) -> pd.Series:
+    """True for value stocks: the cheapest fifth by price-to-book, rounded up, ties at the cutoff included.
+
+    Only a positive P/B counts; a missing or negative one (negative book value) is never value.
+    """
+    pb = pd.to_numeric(price_to_book, errors="coerce")
+    known = pb[pb > 0]
+    if known.empty:
+        return pd.Series(False, index=pb.index)
+    cutoff = known.nsmallest(math.ceil(len(known) / 5)).max()
+    return (pb > 0) & (pb <= cutoff)
+
+
 def filter_results(
     df: pd.DataFrame, query: str = "", sector: Optional[str] = None, breakouts_only: bool = False, min_score: float = 0,
-    watched: Optional[set[str]] = None,
+    watched: Optional[set[str]] = None, max_pb: Optional[float] = None,
 ) -> pd.DataFrame:
-    """Apply the results page filters. A minimum score above 0 hides stocks without a score.
-    Pass ``watched`` to keep only those symbols."""
+    """Apply the results page filters. A minimum score above 0 hides stocks without a score, and a
+    maximum P/B hides stocks without one. Pass ``watched`` to keep only those symbols."""
     keep = pd.Series(True, index=df.index)
     if watched is not None:
         keep &= df["symbol"].isin(watched)
@@ -68,6 +84,8 @@ def filter_results(
         keep &= df["breakout"]
     if min_score:
         keep &= df[F_SCORE_COLUMN] >= min_score
+    if max_pb:
+        keep &= pd.to_numeric(df["price_to_book"], errors="coerce") <= max_pb
     return df[keep]
 
 
@@ -86,26 +104,25 @@ def watchlist_rows(watchlist: pd.DataFrame, results: Optional[pd.DataFrame]) -> 
             "name": (r.get("name") if listed and pd.notna(r.get("name")) else "") or "",
             "note": item.get("note") or "",
             "listed": listed,
-            "price": None if price is None or pd.isna(price) else f"{currency_for(symbol)}{price:,.2f}",
+            "price": None if price is None or pd.isna(price) else f"{currency_for(symbol, r.get('currency'))}{price:,.2f}",
             "score": None if score is None or pd.isna(score) else f"{score:g}",
             "breakout": bool(listed and r.get("breakout")),
         })
     return rows
 
 
-def currency_for(symbol: str) -> str:
-    symbol = str(symbol)
-    if symbol.endswith((".NS", ".BO")):
-        return "₹"
-    return "$" if symbol.endswith(".US") else ""
+def currency_for(symbol: str, currency: Any = None) -> str:
+    """The sign shown before a stock's money: from its saved currency, else its symbol."""
+    return currency_sign(symbol, currency)
 
 
-def format_market_cap(value: Any, symbol: str) -> str:
+def format_market_cap(value: Any, symbol: str, currency: Any = None) -> str:
     """Rupee amounts in crore, as on Indian sites; others in billions."""
     if pd.isna(value):
         return "N/A"
-    mark = currency_for(symbol)
-    return f"₹{value / 1e7:,.0f} cr" if mark == "₹" else f"{mark}{value / 1e9:,.1f}B"
+    if listing_currency(symbol, currency) == "INR":
+        return f"₹{value / 1e7:,.0f} cr"
+    return f"{currency_for(symbol, currency)}{value / 1e9:,.1f}B"
 
 
 def day_change(price: Any, previous_close: Any) -> Optional[float]:
@@ -136,6 +153,8 @@ def table_rows(df: pd.DataFrame, watched: Optional[set[str]] = None) -> list[dic
             "breakout": ("Yes" if pd.isna(date) else f"{date:%Y-%m-%d}") if r["breakout"] else None,
             "breakout_date": None if not r["breakout"] or pd.isna(date) else f"{date:%Y-%m-%d}",
             "pe": number(r["pe_ratio"], 1),
+            "pb": number(r.get("price_to_book"), 2),
+            "currency": listing_currency(r["symbol"], r.get("currency")),
             "support": number(r["support"]),
             "resistance": number(r["resistance"]),
             "mcap": None if pd.isna(r["market_capitalization"]) else round(r["market_capitalization"] / 1e7),

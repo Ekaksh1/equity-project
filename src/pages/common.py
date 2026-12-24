@@ -30,8 +30,8 @@ def stock_link(symbol: str, name: str = "", watched: Optional[set[str]] = None) 
             ui.label("★").classes("soft").tooltip("On your watchlist")
 
 
-def money(price: Optional[float], symbol: str) -> str:
-    return "" if price is None else f"{currency_for(symbol)}{price:,.2f}"
+def money(price: Optional[float], symbol: str, currency: Optional[str] = None) -> str:
+    return "" if price is None else f"{currency_for(symbol, currency)}{price:,.2f}"
 
 
 def day_label(day: Optional[float]) -> None:

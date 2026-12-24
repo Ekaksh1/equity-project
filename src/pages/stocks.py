@@ -35,6 +35,7 @@ COLUMNS = [
     {"name": "score", "label": "F-Score", "field": "score", "align": "left", "sortable": True},
     {"name": "price", "label": "Price", "field": "price", "align": "right", "sortable": True},
     {"name": "day", "label": "Day", "field": "day", "align": "right", "sortable": True},
+    {"name": "pb", "label": "P/B", "field": "pb", "align": "right", "sortable": True},
     {"name": "breakout", "label": "Breakout", "field": "breakout_date", "align": "left", "sortable": True},
     {"name": "watched", "label": "★", "field": "watched", "align": "center", "sortable": True},
 ]
@@ -54,6 +55,7 @@ ROW_TEMPLATE = r"""
   </q-td>
   <q-td key="price" :props="props" style="white-space: nowrap">{{ props.row.price_text }}</q-td>
   <q-td key="day" :props="props" :class="props.row.day > 0 ? 'up' : props.row.day < 0 ? 'down' : ''">{{ props.row.day_text }}</q-td>
+  <q-td key="pb" :props="props">{{ props.row.pb_text }}</q-td>
   <q-td key="breakout" :props="props">{{ props.row.breakout_text }}</q-td>
   <q-td key="watched" :props="props"><span v-if="props.row.watched" aria-label="Watched">★</span></q-td>
 </q-tr>
@@ -65,7 +67,8 @@ def stock_rows(df: pd.DataFrame, watched: set[str], selected: Optional[str] = No
     rows = table_rows(df, watched)
     for row, (_, stock) in zip(rows, df.iterrows()):
         row["score_label"] = views.table_label(stock) or ""
-        row["price_text"] = money(row["price"], row["symbol"])
+        row["price_text"] = money(row["price"], row["symbol"], row["currency"])
+        row["pb_text"] = "" if row["pb"] is None else f"{row['pb']:.2f}"
         row["day_text"] = views.signed_pct(row["day"])
         row["breakout_text"] = views.short_date(row["breakout_date"]) or ("Breakout" if row["breakout"] else "")
         row["selected"] = row["symbol"] == selected
@@ -129,6 +132,8 @@ class _StocksView:
                         with ui.column().classes("gap-0 w-56"):
                             self.score_label = ui.label("Any F-Score").classes("soft")
                             self.min_score = ui.slider(min=0, max=9, step=1, value=0).props('aria-label="Minimum F-Score"')
+                        self.max_pb = ui.number("Max P/B", min=0, step=0.5, format="%.1f").props(
+                            "dense dark clearable").classes("w-28").tooltip("Hides stocks with no P/B")
                         self.breakouts = ui.switch("Breakouts only")
                         self.watched_only = ui.switch("Watched only")
                         ui.button("Clear filters", on_click=self.clear, color=None).props("flat no-caps").classes("ledger-text-btn")
@@ -142,7 +147,7 @@ class _StocksView:
                     self._charts()
             self.panel = ui.column().classes("ledger-side")
 
-        for control in (self.query, self.sector, self.min_score, self.breakouts, self.watched_only):
+        for control in (self.query, self.sector, self.min_score, self.max_pb, self.breakouts, self.watched_only):
             control.on_value_change(self.refresh)
         self.refresh()
         if start_stock and start_stock in set(df["symbol"]):
@@ -155,14 +160,14 @@ class _StocksView:
     def shown(self) -> pd.DataFrame:
         visible = views.chip_filter(self.df, self.chip, self.watched)
         return filter_results(visible, self.query.value, self.sector.value, self.breakouts.value, self.min_score.value,
-                              self.watched if self.watched_only.value else None)
+                              self.watched if self.watched_only.value else None, self.max_pb.value)
 
     def set_chip(self, chip: str) -> None:
         self.chip = chip
         self.refresh()
 
     def clear(self) -> None:
-        self.query.value, self.sector.value, self.min_score.value = "", None, 0
+        self.query.value, self.sector.value, self.min_score.value, self.max_pb.value = "", None, 0, None
         self.breakouts.value = self.watched_only.value = False
         self.set_chip("all")
 
@@ -243,7 +248,7 @@ class _StocksView:
             ui.label(name).classes("serif").style("font-size: 21px")
             with ui.row().classes("items-baseline gap-3"):
                 price = None if pd.isna(stock["current_price"]) else float(stock["current_price"])
-                ui.label(money(price, symbol) or "No price")
+                ui.label(money(price, symbol, stock.get("currency")) or "No price")
                 row = next((r for r in self.table.rows if r["symbol"] == symbol), {})
                 day_label(row.get("day"))
                 ui.label(symbol).classes("soft")
@@ -281,13 +286,17 @@ def _figures(stock: pd.Series, symbol: str) -> None:
         return "" if pd.isna(value) else f"{value:,.2f}{suffix}"
 
     def price(value) -> str:
-        return "" if pd.isna(value) else money(float(value), symbol)
+        return "" if pd.isna(value) else money(float(value), symbol, stock.get("currency"))
+
+    pb = stock.get("price_to_book")
+    pb_text = "" if pd.isna(pb) else f"{pb:,.2f}" + (", in the cheapest fifth" if pd.notna(stock.get("value")) and bool(stock.get("value")) else "")
 
     items = [
         ("Sector", "" if pd.isna(stock.get("sector")) else str(stock.get("sector"))),
         ("Industry", "" if pd.isna(stock.get("industry")) else str(stock.get("industry"))),
-        ("Market cap", format_market_cap(stock.get("market_capitalization"), symbol)),
+        ("Market cap", format_market_cap(stock.get("market_capitalization"), symbol, stock.get("currency"))),
         ("P/E", plain(stock.get("pe_ratio"))),
+        ("P/B", pb_text),
         ("Dividend yield", plain(stock.get("dividend_yield"), "%")),
         ("Beta", plain(stock.get("beta"))),
         ("Support", price(stock.get("support"))),

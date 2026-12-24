@@ -148,7 +148,7 @@ def _since_last_run(data: dict[str, Any], watched: set[str]) -> None:
                             stock_link(r["symbol"], r["name"], watched)
                         with cell():
                             score_cell(r["score"])
-                        text_cell(money(r["price"], r["symbol"]), "num")
+                        text_cell(money(r["price"], r["symbol"], r["currency"]), "num")
                         with cell("num"):
                             day_label(r["day"])
                         text_cell(r["date"])
@@ -228,7 +228,7 @@ def _watching(data: dict[str, Any]) -> None:
                     ui.label(r["note"]).classes("ledger-note")
             if not r["missing"]:
                 with ui.column().classes("gap-0 items-end"):
-                    ui.label(money(r["price"], r["symbol"]))
+                    ui.label(money(r["price"], r["symbol"], r["currency"]))
                     day_label(r["day"])
                     if r["score_text"]:
                         ui.label(r["score_text"]).classes("soft")

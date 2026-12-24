@@ -120,7 +120,7 @@ class ChipTests(unittest.TestCase):
 
     def test_counts(self):
         self.assertEqual(views.chip_counts(frame(), {"C.NS", "Z.NS"}),
-                         {"all": 4, "breakouts": 2, "strong": 2, "watching": 1})
+                         {"all": 4, "breakouts": 2, "strong": 2, "value": 0, "watching": 1})  # this frame has no P/B
 
     def test_unknown_chip_shows_all(self):
         self.assertEqual(len(views.chip_filter(frame(), "nonsense", set())), 4)
