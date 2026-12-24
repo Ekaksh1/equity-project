@@ -16,7 +16,15 @@ from typing import Optional
 import pandas as pd
 
 from src.config import FILE_DIR, get_logger, set_uploaded_file_path
-from src.utils import normalize_stock_symbol, safe_write_csv, validate_stock_symbol
+from src.utils import (
+    ensure_directory,
+    normalize_stock_symbol,
+    safe_read_csv,
+    safe_write_csv,
+    sanitize_filename,
+    validate_csv_structure,
+    validate_stock_symbol,
+)
 
 logger = get_logger(__name__)
 
@@ -33,6 +41,55 @@ LISTS: dict[str, str] = {
 # NSE changes index members twice a year, so a month-old copy is refreshed when chosen.
 REFRESH_AFTER_DAYS = 30
 MIN_ROWS = 10  # anything shorter is not a real index list
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+
+class UploadError(ValueError):
+    """An uploaded file that cannot be used; the message says why."""
+
+
+@dataclass
+class Upload:
+    path: Path
+    count: int
+    skipped: list[str]  # symbols that are not valid, after cleaning
+
+
+def save_upload(name: str, data: bytes) -> Upload:
+    """Check an uploaded symbols CSV, keep its valid symbols once each, save it and choose it.
+
+    Symbols are cleaned as everywhere else (TCS becomes TCS.NS). Raises UploadError, leaving no
+    file behind, when the file is empty, not a CSV, too large, has no SYMBOL column or no valid symbol.
+    """
+    if not data:
+        raise UploadError("File is empty")
+    safe_name = sanitize_filename(name)
+    if not safe_name.lower().endswith(".csv"):
+        raise UploadError("Only CSV files allowed")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise UploadError(f"File too large (max {MAX_UPLOAD_BYTES // (1024 * 1024)}MB)")
+    ensure_directory(FILE_DIR)
+    path = FILE_DIR / f"symbols_{datetime.now():%Y%m%d_%H%M%S}_{Path(safe_name).stem}.csv"
+    path.write_bytes(data)
+    try:
+        validation = validate_csv_structure(path, required_columns=["SYMBOL"], min_rows=1)
+        if not validation["is_valid"]:
+            raise UploadError(f"CSV validation failed: {', '.join(validation['errors'])}")
+        df = safe_read_csv(path)
+        df.columns = [str(c).strip().upper() for c in df.columns]
+        df["SYMBOL"] = df["SYMBOL"].fillna("").astype(str).map(normalize_stock_symbol)
+        df = df[df["SYMBOL"].str.len() > 0]
+        valid = [s for s in df["SYMBOL"].tolist() if validate_stock_symbol(s)]
+        skipped = sorted(set(df["SYMBOL"]) - set(valid))
+        if not valid:
+            raise UploadError(f"No valid symbols found. Skipped: {', '.join(skipped[:10])}")
+        df = df[df["SYMBOL"].isin(valid)].drop_duplicates(subset=["SYMBOL"])
+        safe_write_csv(df, path)
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+    set_uploaded_file_path(path)
+    return Upload(path, len(df), skipped)
 
 
 @dataclass

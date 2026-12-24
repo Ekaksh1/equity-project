@@ -1,7 +1,5 @@
 """Settings: the stock list, the daily run, the Yahoo data check and run history; rarer tools under Advanced."""
 
-from datetime import datetime
-from pathlib import Path
 from typing import Any, Optional
 
 import pandas as pd
@@ -11,25 +9,16 @@ from nicegui.events import UploadEventArguments
 
 from src import autorun, data_check, history, runner, stock_lists, theme
 from src.config import (
-    FILE_DIR,
     LOG_FILE_PATH,
     PROCESS_DATA_FILE_PATH,
     SETTING_PROBLEMS,
     get_current_csv_file,
     get_logger,
-    set_uploaded_file_path,
 )
 from src.pages.common import button, empty
 from src.pipeline import STEP_NAMES
 from src.utils import (
-    ensure_directory,
-    normalize_stock_symbol,
-    safe_read_csv,
     safe_read_excel,
-    safe_write_csv,
-    sanitize_filename,
-    validate_csv_structure,
-    validate_stock_symbol,
 )
 
 logger = get_logger(__name__)
@@ -311,52 +300,26 @@ def _open_upload(current_label: Optional[ui.label] = None) -> None:
 
 async def _handle_upload(event: UploadEventArguments, dialog, current_label: Optional[ui.label] = None) -> None:
     try:
-        if event.file.size() == 0:
-            ui.notify("File is empty", color="negative")
-            return
-        safe_name = sanitize_filename(event.file.name)
-        if not safe_name.lower().endswith(".csv"):
-            ui.notify("Only CSV files allowed", color="negative")
-            return
-        if event.file.size() > 50 * 1024 * 1024:
-            ui.notify("File too large (max 50MB)", color="negative")
-            return
-        ensure_directory(FILE_DIR)
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        file_path = FILE_DIR / f"symbols_{timestamp}_{Path(safe_name).stem}.csv"
-        file_path.write_bytes(await event.file.read())
-        validation = validate_csv_structure(file_path, required_columns=["SYMBOL"], min_rows=1)
-        if not validation["is_valid"]:
-            ui.notify(f"CSV validation failed: {', '.join(validation['errors'])}", color="negative")
-            file_path.unlink(missing_ok=True)
-            return
-        df = safe_read_csv(file_path)
-        df.columns = [str(c).strip().upper() for c in df.columns]
-        df["SYMBOL"] = df["SYMBOL"].fillna("").astype(str).map(normalize_stock_symbol)
-        df = df[df["SYMBOL"].str.len() > 0]
-        valid = [s for s in df["SYMBOL"].tolist() if validate_stock_symbol(s)]
-        skipped = sorted(set(df["SYMBOL"]) - set(valid))
-        if not valid:
-            ui.notify(f"No valid symbols found. Skipped: {', '.join(skipped[:10])}", color="negative", multi_line=True)
-            file_path.unlink(missing_ok=True)
-            return
-        df = df[df["SYMBOL"].isin(valid)].drop_duplicates(subset=["SYMBOL"])
-        safe_write_csv(df, file_path)
-        set_uploaded_file_path(file_path)
-        if current_label is not None and not current_label.is_deleted:
-            current_label.text = _current_list_text()
-        if skipped:
-            more = f" and {len(skipped) - 10} more" if len(skipped) > 10 else ""
-            ui.notify(
-                f"Uploaded {len(df)} symbols. Skipped {len(skipped)} that are not valid symbols "
-                f"(letters, digits, & and -, plus an optional suffix such as .NS): {', '.join(skipped[:10])}{more}",
-                color="warning", multi_line=True, timeout=0, close_button=True,
-            )
-        else:
-            ui.notify(f"Uploaded {len(df)} symbols", color="positive")
-        dialog.close()
+        upload = stock_lists.save_upload(event.file.name, await event.file.read())
+    except stock_lists.UploadError as e:
+        ui.notify(str(e), color="negative", multi_line=True)
+        return
     except Exception as e:
         ui.notify(f"Upload error: {e}", color="negative")
+        return
+    if current_label is not None and not current_label.is_deleted:
+        current_label.text = _current_list_text()
+    skipped = upload.skipped
+    if skipped:
+        more = f" and {len(skipped) - 10} more" if len(skipped) > 10 else ""
+        ui.notify(
+            f"Uploaded {upload.count} symbols. Skipped {len(skipped)} that are not valid symbols "
+            f"(letters, digits, & and -, plus an optional suffix such as .NS): {', '.join(skipped[:10])}{more}",
+            color="warning", multi_line=True, timeout=0, close_button=True,
+        )
+    else:
+        ui.notify(f"Uploaded {upload.count} symbols", color="positive")
+    dialog.close()
 
 
 def _create_sample() -> None:

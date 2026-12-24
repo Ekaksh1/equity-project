@@ -10,7 +10,7 @@ import pandas as pd
 from nicegui.elements.upload_files import SmallFileUpload
 from nicegui.events import UploadEventArguments
 
-from src import pipeline
+from src import pipeline, stock_lists
 from src.models import FundamentalAnalysis
 from src.pages import settings as ui
 from src.utils import safe_read_csv, safe_read_excel, safe_write_excel
@@ -22,8 +22,8 @@ class TestUpload(unittest.TestCase):
             sender=MagicMock(), client=MagicMock(), file=SmallFileUpload(name, "text/csv", content)
         )
         dialog = MagicMock()
-        with patch.object(ui, "ui") as fake_ui, patch.object(ui, "FILE_DIR", Path(folder)), \
-                patch.object(ui, "set_uploaded_file_path") as set_path:
+        with patch.object(ui, "ui") as fake_ui, patch.object(stock_lists, "FILE_DIR", Path(folder)), \
+                patch.object(stock_lists, "set_uploaded_file_path") as set_path:
             asyncio.run(ui._handle_upload(event, dialog))
         return fake_ui.notify.call_args, set_path, dialog
 

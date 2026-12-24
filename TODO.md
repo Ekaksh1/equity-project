@@ -241,8 +241,11 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 
 ## P4: Tests and housekeeping
 
-- [ ] **P4.1 Fill the test gaps (M)**: `scan_swings`, CSV upload, each page with sample data, and each
-  F-Score signal checked against a hand-worked example.
+- [x] **P4.1 Fill the test gaps** (2026-12-24): `tests/test_hand_worked_f_score.py` works one company
+  through all nine checks by hand; `test_swings.py` checks swing levels on hand-worked prices, ties
+  included; `test_upload.py` covers CSV upload, now `stock_lists.save_upload`; `test_page_render.py`
+  opens every page with sample data and with none, using NiceGUI's simulated user (pytest only).
+  Each new test was checked by breaking the code it guards and watching it fail.
 - [x] **P4.2 Pin versions** (2026-12-23): `pyproject.toml` has upper limits on every dependency;
   `requirements.txt` lists the exact versions last tested, and a test keeps the two in step.
 - [x] **P4.3 Set the minimum Python version to 3.11** (2026-12-23): pandas 3 needs it anyway.

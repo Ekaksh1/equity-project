@@ -67,8 +67,10 @@ Install the checking tools with `pip install -r requirements-dev.txt`, then:
 
 ```bash
 python -m ruff check .   # lint: likely bugs, unused names and import order
-python -m pytest -q      # the same tests, through pytest
+python -m pytest -q      # the same tests, plus every page rendered with sample data
 ```
+
+The page tests use NiceGUI's simulated user, which runs only under pytest; `unittest` skips them.
 
 GitHub Actions runs both on Windows after every push (`.github/workflows/ci.yml`).
 
