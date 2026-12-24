@@ -48,7 +48,7 @@ class TestScanSwings(unittest.TestCase):
     def scan(self, hist: pd.DataFrame) -> pd.DataFrame:
         with patch.object(EquityTicker, "get_historical_data", lambda self, years_ago=1: hist):
             found = pipeline.scan_swings(window=2)
-        sheet = pd.read_excel(self.xlsx, sheet_name="Swings_2")
+        sheet = pd.read_excel(self.xlsx, sheet_name="Swings")
         self.assertEqual(found, len(sheet))
         return sheet
 

@@ -75,10 +75,10 @@ class TestEmptyScansClearOldResults(WorkbookTest):
 
     def test_swings(self):
         safe_write_excel(pd.DataFrame({"symbol": ["A.NS"]}), self.xlsx)
-        safe_write_excel(pd.DataFrame({"symbol": ["A.NS"], "Swing Price": [1.0]}), self.xlsx, sheet_name="Swings_5")
+        safe_write_excel(pd.DataFrame({"symbol": ["A.NS"], "Swing Price": [1.0]}), self.xlsx, sheet_name="Swings")
         with patch.object(EquityTicker, "get_historical_data", lambda self, years_ago=1: pd.DataFrame()):
             pipeline.scan_swings()
-        self.assertTrue(safe_read_excel(self.xlsx, sheet_name="Swings_5").empty)
+        self.assertTrue(safe_read_excel(self.xlsx, sheet_name="Swings").empty)
 
 
 class TestSafeSave(WorkbookTest):

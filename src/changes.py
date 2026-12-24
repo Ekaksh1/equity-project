@@ -7,8 +7,7 @@ from typing import Any, Optional
 
 import pandas as pd
 
-from src import database
-from src.config import F1_THRESHOLD
+from src import database, settings
 
 
 @dataclass
@@ -32,7 +31,8 @@ class ScoreChange:
         was, now = _above(self.before), _above(self.after)
         if was == now or now is None:
             return ""
-        return f"now {F1_THRESHOLD:g} or more" if now else f"now below {F1_THRESHOLD:g}"
+        cutoff = settings.current().f_score_cutoff
+        return f"now {cutoff} or more" if now else f"now below {cutoff}"
 
 
 @dataclass
@@ -52,7 +52,7 @@ class RunChanges:
 
 
 def _above(score: Optional[float]) -> Optional[bool]:
-    return None if score is None else score >= F1_THRESHOLD
+    return None if score is None else score >= settings.current().f_score_cutoff
 
 
 def _number(value: Any) -> Optional[float]:

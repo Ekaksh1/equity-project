@@ -19,7 +19,7 @@ that fell out of the index or were delisted are missing, which flatters the resu
 import hashlib
 import json
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from src import stock_lists
+from src import settings, stock_lists
 from src.config import DATA_DIR, FILE_DIR, get_current_csv_file, get_logger
 from src.models import PRICE_BATCH_SIZE, call_yahoo
 from src.pipeline import breakout_flags
@@ -48,8 +48,8 @@ DEFAULT_LIST = "nifty100"
 class Settings:
     hold: int = 20  # sessions from the entry open to the exit close
     cost: float = 0.001  # per side, as a fraction of the price (0.10%)
-    lower_window: int = 20
-    upper_window: int = 50
+    lower_window: int = field(default_factory=lambda: settings.current().fast_window)
+    upper_window: int = field(default_factory=lambda: settings.current().slow_window)
 
 
 def _folder() -> Path:

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from src import pipeline
+from src import pipeline, settings
 from src.models import EquityTicker
 from src.utils import safe_read_excel, safe_write_excel
 
@@ -62,7 +62,7 @@ class TestGatherRefresh(unittest.TestCase):
 
 
 class TestF1Cutoff(unittest.TestCase):
-    def test_default_cutoff_comes_from_config(self):
+    def test_default_cutoff_comes_from_the_settings(self):
         with tempfile.TemporaryDirectory() as tmp:
             xlsx = Path(tmp) / "processed.xlsx"
             safe_write_excel(pd.DataFrame({
@@ -76,7 +76,7 @@ class TestF1Cutoff(unittest.TestCase):
                     self.f_score, self.standard_score, self.signals, self.details, self.status = 50.0, 5, {}, {}, "ok"
 
             with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", xlsx), \
-                    patch.object(pipeline, "F1_MCAP_THRESHOLD", 1000), \
+                    patch.dict(settings._run_values, {"mcap_cutoff": 1000}), \
                     patch.object(pipeline, "FundamentalAnalysis", FakeAnalysis):
                 self.assertEqual(pipeline.calculate_f1_scores(), 1)
         self.assertEqual(scored, ["BIG.NS"])

@@ -7,8 +7,6 @@ from typing import Any, Iterator
 
 from nicegui import ui
 
-from src.config import F1_THRESHOLD
-
 FONT_DIR = Path(__file__).resolve().parent.parent / "static" / "fonts"
 FONT_URL = "/fonts"
 
@@ -109,7 +107,7 @@ table.ledger-table {{ width: 100%; border-collapse: collapse; }}
 .score-bar {{ position: relative; display: inline-block; width: 72px; height: 6px; border-radius: 3px;
   background: {_C["rule"]}; vertical-align: middle; margin-right: 8px; }}
 .score-bar > i {{ position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: {_C["head"]}; opacity: .75; }}
-.score-bar > b {{ position: absolute; left: {100 * F1_THRESHOLD / 9:.2f}%; top: -3px; bottom: -3px; width: 1px; background: {_C["accent"]}; }}
+.score-bar > b {{ position: absolute; left: var(--cutoff, 44.44%); top: -3px; bottom: -3px; width: 1px; background: {_C["accent"]}; }}
 
 .chip {{ border: 1px solid {_C["rule"]}; border-radius: 14px; padding: 2px 12px; color: {_C["soft"]};
   cursor: pointer; background: transparent; font: inherit; }}
@@ -131,9 +129,16 @@ table.ledger-table {{ width: 100%; border-collapse: collapse; }}
 """
 
 
+def css() -> str:
+    """The page styles, with the score bars' cutoff mark at the current F-Score cutoff."""
+    from src import settings  # here, so the theme can be imported before the settings
+
+    return CSS + f":root {{ --cutoff: {100 * settings.current().f_score_cutoff / 9:.2f}%; }}\n"
+
+
 def apply() -> None:
     """Add the fonts, page styles and dark Quasar components to the current page."""
-    ui.add_css(CSS)
+    ui.add_css(css())
     ui.dark_mode(True)
     ui.colors(primary=_C["accent"], secondary=_C["soft"], accent=_C["accent"], dark=_C["bg"],
               positive=_C["up"], negative=_C["down"], info=CHART_SERIES["price"], warning=CHART_SERIES["ema20"])

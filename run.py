@@ -20,7 +20,17 @@ def validate_project_structure() -> tuple[bool, list[str]]:
     return len(missing) == 0, missing
 
 
-def main():
+# Scan settings: each option sets that setting for this run only, unless --save-settings is given.
+SETTING_OPTIONS = {
+    "fscore_cutoff": ("f_score_cutoff", 1),
+    "mcap_cutoff_crore": ("mcap_cutoff", 1e7),  # crore to rupees
+    "fast_window": ("fast_window", 1),
+    "slow_window": ("slow_window", 1),
+    "swing_window": ("swing_window", 1),
+}
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="run.py", description="Equity Analysis Application")
     parser.add_argument(
         "--mode", choices=["gui", "cli", "test", "scheduled", "check-data", "backtest"], default="gui",
@@ -43,6 +53,46 @@ def main():
     parser.add_argument("--no-browser", action="store_true", help="Don't open browser")
     parser.add_argument("--debug", action="store_true", help="Enable debug logging")
     parser.add_argument("--version", action="version", version="Equity Analysis v2.0")
+    scan = parser.add_argument_group(
+        "scan settings", "Each applies to this run only; add --save-settings to keep them for every run.")
+    scan.add_argument("--fscore-cutoff", type=float, metavar="N", help="F-Score the breakout scan needs, 0-9 (default 4)")
+    scan.add_argument("--mcap-cutoff-crore", type=float, metavar="CR",
+                      help="Market cap a stock needs to be scored, in crore rupees (default 5000)")
+    scan.add_argument("--fast-window", type=float, metavar="DAYS", help="Fast moving average, 5-100 days (default 20)")
+    scan.add_argument("--slow-window", type=float, metavar="DAYS", help="Slow moving average, 10-250 days (default 50)")
+    scan.add_argument("--swing-window", type=float, metavar="DAYS", help="Days each side of a swing, 2-20 (default 5)")
+    scan.add_argument("--save-settings", action="store_true", help="Save the scan settings given for every later run")
+    return parser
+
+
+def setting_values(args: argparse.Namespace) -> dict:
+    """The scan settings given on the command line, by their saved names."""
+    return {name: getattr(args, option) * scale for option, (name, scale) in SETTING_OPTIONS.items()
+            if getattr(args, option, None) is not None}
+
+
+def apply_setting_options(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    """Use the scan settings given for this run, or save them with --save-settings."""
+    from src import settings
+
+    values = setting_values(args)
+    if args.save_settings and not values:
+        parser.error("--save-settings needs at least one scan setting, such as --fscore-cutoff 5")
+    if not values:
+        return
+    try:
+        if args.save_settings:
+            settings.save(values)
+            logger.info(f"Saved scan settings: {settings.current()}")
+        else:
+            settings.use_for_this_run(values)
+            logger.info(f"Scan settings for this run: {settings.current()}")
+    except settings.SettingsError as e:
+        parser.error(str(e))
+
+
+def main():
+    parser = build_parser()
     args = parser.parse_args()
 
     if sys.stdout is None or sys.stderr is None:
@@ -64,6 +114,8 @@ def main():
         for m in missing:
             logger.error(m)
         sys.exit(1)
+
+    apply_setting_options(args, parser)
 
     if args.install_schedule or args.remove_schedule:
         from src import autorun

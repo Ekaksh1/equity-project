@@ -121,12 +121,16 @@ Goal: the app opens on a short list of what changed today and why each stock is 
   holidays need no list. The run lock stops it from overlapping a dashboard run. Not done:
   telling you when a scheduled run fails, apart from the Pipeline page and the log.
 
-- [ ] **P1.8 Validate settings (S)** `[code]`
+- [x] **P1.8 Validate settings (S)** `[code]`
   - Done 2026-12-23: number settings from the environment (`F1_MCAP_THRESHOLD`,
     `STATEMENTS_MAX_AGE_DAYS`, `INFO_MAX_AGE_HOURS`) are range-checked. A bad value no longer
     crashes at start: the default is used, a warning is logged and Settings lists it.
-  - Still to do: expose the market-cap cutoff, F-Score cutoff, moving-average windows and swing
-    window as CLI options with range checks, then in the UI.
+  - Done 2026-12-24: the F-Score cutoff, market-cap cutoff, both moving-average windows and the
+    swing window are saved scan settings (`src/settings.py`, `data/settings.json`), range-checked,
+    read fresh by every run. Set them under Settings → Advanced or with `run.py` options, which
+    apply to one run unless `--save-settings` is given. Chart labels, the "4 or more" wording,
+    "What changed", the score-bar mark and the backtest's default rule follow them. The swing
+    sheet is now `Swings` (older `Swings_<n>` sheets still read). Run history records them.
 
 ## P2: Does the strategy work?
 

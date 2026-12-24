@@ -9,8 +9,8 @@ import pandas as pd
 from nicegui import run as background
 from nicegui import ui
 
-from src import database, theme, views
-from src.config import F1_THRESHOLD, F_SCORE_COLUMN, PROCESS_DATA_FILE_PATH, get_logger
+from src import database, settings, theme, views
+from src.config import F_SCORE_COLUMN, PROCESS_DATA_FILE_PATH, get_logger
 from src.models import EquityTicker
 from src.pages.common import button, day_label, empty, money, watched_symbols
 from src.results import (
@@ -195,7 +195,7 @@ class _StocksView:
                 "display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px"):
             bands, counts = score_distribution(df)
             self._chart("F-Score spread", f"{scored} of {len(df)} stocks scored, out of 9. The breakout scan looks at "
-                                          f"{F1_THRESHOLD:g} or more.",
+                                          f"{settings.current().f_score_cutoff} or more.",
                         bar_options(bands, counts, [str(n) if n else "" for n in counts],
                                     [f"F-Score {b}: {n} stock{'s' * (n != 1)}" for b, n in zip(bands, counts)]),
                         10 * 34 + 40)

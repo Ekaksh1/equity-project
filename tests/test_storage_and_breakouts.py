@@ -73,3 +73,20 @@ class TestBreakoutDate(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBreakoutCutoffSetting(unittest.TestCase):
+    def test_the_scan_uses_the_saved_cutoff(self):
+        from src import pipeline, settings
+
+        def fake_hist(self, years_ago=1):
+            return _breakout_history()
+
+        for cutoff, found in ((6, 1), (7, 0)):
+            with self.subTest(cutoff=cutoff), tempfile.TemporaryDirectory() as tmp:
+                xlsx = Path(tmp) / "processed.xlsx"
+                safe_write_excel(pd.DataFrame({"symbol": ["UP.NS"], "F-Score": [6]}), xlsx)
+                with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", xlsx), \
+                        patch.object(EquityTicker, "get_historical_data", fake_hist), \
+                        patch.dict(settings._run_values, {"f_score_cutoff": cutoff}):
+                    self.assertEqual(pipeline.scan_breakouts(), found)

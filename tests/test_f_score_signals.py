@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from src import pipeline
+from src import pipeline, settings
 from src.config import F_SCORE_COLUMN as SCORE
 from src.config import (
     F_SCORE_NOT_APPLICABLE,
@@ -148,8 +148,7 @@ class TestPipelineStatus(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.xlsx = Path(tmp.name) / "p.xlsx"
-        for target, value in (("PROCESS_DATA_FILE_PATH", self.xlsx), ("F1_MCAP_THRESHOLD", 1000)):
-            patcher = patch.object(pipeline, target, value)
+        for patcher in (patch.object(pipeline, "PROCESS_DATA_FILE_PATH", self.xlsx), patch.dict(settings._run_values, {"mcap_cutoff": 1000})):
             patcher.start()
             self.addCleanup(patcher.stop)
 

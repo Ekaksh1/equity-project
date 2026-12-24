@@ -7,7 +7,7 @@ from nicegui import run as background
 from nicegui import ui
 from nicegui.events import UploadEventArguments
 
-from src import autorun, data_check, history, runner, stock_lists, theme
+from src import autorun, data_check, history, runner, settings, stock_lists, theme
 from src.config import (
     LOG_FILE_PATH,
     PROCESS_DATA_FILE_PATH,
@@ -49,7 +49,7 @@ def last_scheduled_text(info: dict[str, Any]) -> str:
 def settings_page() -> None:
     with theme.page("settings"):
         ui.html("<h2 style='margin-top:18px'>Settings</h2>", sanitize=False)
-        if SETTING_PROBLEMS:
+        if _ignored():
             _setting("Ignored settings", _ignored_settings)
         current_label = _setting("Stock list", _stock_list)
         _setting("Daily run", _daily_run)
@@ -67,10 +67,16 @@ def _setting(title: str, draw) -> Any:
             return draw()
 
 
+def _ignored() -> list[str]:
+    """Environment and saved values that are not being used, each once."""
+    return list(dict.fromkeys([*SETTING_PROBLEMS, *settings.problems()]))
+
+
 def _ignored_settings() -> None:
-    for problem in SETTING_PROBLEMS:
+    for problem in _ignored():
         ui.label(problem)
-    ui.label("Fix the value where it is set (an environment variable), then restart the app.").classes("ledger-note")
+    ui.label("Fix an environment variable where it is set, then restart the app; save a scan setting again "
+             "under Advanced.").classes("ledger-note")
 
 
 # ----- stock list -----
@@ -225,6 +231,61 @@ def _run_history() -> None:
 
 # ----- advanced -----
 
+SCAN_FIELDS = (  # name, label, shown as (rupees are shown in crore), step
+    ("f_score_cutoff", "F-Score cutoff (0-9)", 1, 1),
+    ("mcap_cutoff", "Market-cap cutoff (₹ crore)", 1e7, 500),
+    ("fast_window", "Fast moving average (days)", 1, 1),
+    ("slow_window", "Slow moving average (days)", 1, 1),
+    ("swing_window", "Swing window (days)", 1, 1),
+)
+SOURCE_TEXT = {"default": "Default", "saved": "Saved", "environment": "Set by an environment variable",
+               "command line": "Set on the command line"}
+
+
+def _scan_settings() -> None:
+    with ui.column().classes("ledger-section"):
+        ui.html("<h3>Scan settings</h3>", sanitize=False)
+        ui.label("The breakout scan looks at stocks with this F-Score or more; smaller companies are not scored. "
+                 "Changes are used from the next run, including the daily one.").classes("soft")
+        boxes: dict[str, ui.number] = {}
+        with ui.row().classes("gap-4 flex-wrap items-start"):
+            for name, label, _scale, step in SCAN_FIELDS:
+                boxes[name] = ui.number(label, step=step, format="%g").props("dense dark").classes("w-52")
+        message = ui.label().classes("soft")
+
+        def show() -> None:
+            now, where = settings.current(), settings.sources()
+            for name, _, scale, _ in SCAN_FIELDS:
+                box = boxes[name]
+                box.value = getattr(now, name) / scale
+                box.props["hint"] = SOURCE_TEXT[where[name]]
+                box.set_enabled(where[name] in ("default", "saved"))
+                box.update()
+
+        def save() -> None:
+            values = {name: boxes[name].value * scale for name, _, scale, _ in SCAN_FIELDS
+                      if boxes[name].enabled and boxes[name].value is not None}
+            try:
+                settings.save(values)
+            except settings.SettingsError as e:
+                message.set_text(str(e))
+                message.style(f"color: {theme.COLOURS['down']}")
+                return
+            message.set_text("")
+            show()
+            ui.notify("Scan settings saved. They are used from the next run.", color="positive")
+
+        def reset() -> None:
+            settings.reset()
+            message.set_text("")
+            show()
+            ui.notify("Scan settings are back to the defaults.", color="positive")
+
+        show()
+        with ui.row().classes("gap-2"):
+            button("Save", save)
+            ui.button("Reset to defaults", on_click=reset, color=None).props("flat no-caps").classes("ledger-text-btn")
+
 def _advanced(current_label: ui.label) -> None:
     with ui.column().classes("ledger-section"):
         ui.html("<h3>Run one step on its own</h3>", sanitize=False)
@@ -248,6 +309,8 @@ def _advanced(current_label: ui.label) -> None:
 
         refresh()
         ui.timer(1.0, refresh)
+
+    _scan_settings()
 
     with ui.column().classes("ledger-section"):
         ui.html("<h3>Your own stock list</h3>", sanitize=False)

@@ -17,8 +17,8 @@ looks the same offline:
 - **Performance** (`/performance`): the track record of real breakouts and the backtest, as
   two tabs (`/performance?tab=backtest` opens the second).
 - **Settings** (`/settings`): the stock list, the daily run, the Yahoo data check and run
-  history. Running one step, uploading a CSV, downloading or clearing all results and the
-  log sit under **Advanced**.
+  history. Running one step, the scan settings, uploading a CSV, downloading or clearing all
+  results and the log sit under **Advanced**.
 
 Old addresses (`/dashboard`, `/results`, `/track`, `/backtest`, `/symbols`, `/pipeline`) still
 work and go to the new page.
@@ -55,6 +55,11 @@ python run.py --mode cli --step 0 --csv-file sample_stocks.csv  # Gather equity 
 python run.py --mode cli --step 1  # Calculate F1 scores
 python run.py --mode cli --step 2  # Scan breakout patterns
 python run.py --mode cli --step 3  # Scan swing highs/lows
+
+# Try other scan settings for one run (saved settings stay as they are)
+python run.py --mode cli --fscore-cutoff 6 --swing-window 3
+# Keep them for every later run, the daily one included
+python run.py --fscore-cutoff 6 --fast-window 10 --slow-window 30 --save-settings
 
 # Run unit tests
 python run.py --mode test
@@ -176,16 +181,36 @@ Prices use completed trading days only: during market hours today's bar is left 
 
 ## Configuration
 
-Key configuration lives in [src/config.py](src/config.py):
-- `F1_THRESHOLD`: Minimum F-Score for the breakout scan (default `4`, out of 9)
-- `F1_MCAP_THRESHOLD`: Minimum market cap for F-Score scoring (default `50e9` rupees, ₹5,000 crore; other currencies are converted with Yahoo's rate; override with the `F1_MCAP_THRESHOLD` env var)
+### Scan settings
+
+Change these under Settings → Advanced → Scan settings, or on the command line. They are saved
+in `data/settings.json` and every run reads them fresh, the daily one included.
+
+| Setting | Default | Allowed | Option |
+|---|---|---|---|
+| F-Score cutoff for the breakout scan | 4 | 0–9 | `--fscore-cutoff` |
+| Market-cap cutoff for scoring | ₹5,000 crore | 0 or more | `--mcap-cutoff-crore` |
+| Fast moving average | 20 days | 5–100, shorter than the slow | `--fast-window` |
+| Slow moving average | 50 days | 10–250 | `--slow-window` |
+| Swing window (days each side) | 5 | 2–20 | `--swing-window` |
+
+A command-line option applies to that run only; add `--save-settings` to keep it. For each
+setting the value used is, first to last: the command line, an environment variable (only
+`F1_MCAP_THRESHOLD`, in rupees, such as `50e9`), the saved value, the default. Settings shows
+where each value comes from; one set by an environment variable can't be changed there. The
+market-cap cutoff is in rupees; other currencies are converted with Yahoo's rate.
+
+### Other configuration
+
+These live in [src/config.py](src/config.py):
 - `DEFAULT_SYMBOL_SUFFIX`: Added to symbols without one (default `.NS`; set to empty to add none)
 - `INFO_MAX_AGE_HOURS`: Step 0 re-fetches company info older than this (default `24`)
 - `STATEMENTS_MAX_AGE_DAYS`: Financial statements are downloaded again after this many days (default `7`)
 - `PROCESS_DATA_FILE_PATH`: Output workbook path (`data/processed_data.xlsx`)
 
 A number setting that is not a number, or is out of range, is ignored: the app uses the default,
-logs a warning and lists it at the top of the Settings page.
+logs a warning and lists it at the top of the Settings page. A bad saved scan setting is ignored
+the same way; a bad command-line value stops the run and says why.
 
 ## How the F-Score works
 

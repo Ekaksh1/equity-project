@@ -289,4 +289,4 @@ class ScoreBarTests(unittest.TestCase):
 
     def test_the_scan_cutoff_mark_sits_at_four_of_nine(self):
         from src import theme
-        self.assertIn(f"left: {views.score_bar_percent(4):.2f}%", theme.CSS)
+        self.assertIn(f"--cutoff: {views.score_bar_percent(4):.2f}%", theme.css())

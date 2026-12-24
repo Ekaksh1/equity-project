@@ -8,10 +8,8 @@ from typing import Any, Iterator, Optional
 
 import pandas as pd
 
-from src import database
+from src import database, settings
 from src.config import (
-    F1_MCAP_THRESHOLD,
-    F1_THRESHOLD,
     F_SCORE_COLUMN,
     F_SCORE_DETAILS_COLUMN,
     F_SCORE_MIN_KNOWN_SIGNALS,
@@ -30,8 +28,7 @@ logger = get_logger(__name__)
 
 def current_settings() -> dict[str, Any]:
     return {
-        "F1_THRESHOLD": F1_THRESHOLD,
-        "F1_MCAP_THRESHOLD": F1_MCAP_THRESHOLD,
+        **settings.as_record(),
         "F_SCORE_MIN_KNOWN_SIGNALS": F_SCORE_MIN_KNOWN_SIGNALS,
         "INFO_MAX_AGE_HOURS": INFO_MAX_AGE_HOURS,
     }

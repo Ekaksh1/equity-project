@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from src import currency, pipeline, results, views
+from src import currency, pipeline, results, settings, views
 from src.models import EquityTicker
 from src.utils import safe_write_excel
 
@@ -123,7 +123,7 @@ class TestRupeeCutoff(unittest.TestCase):
                     self.f_score, self.standard_score, self.signals, self.details, self.status = 50.0, 5, {}, {}, "ok"
 
             with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", xlsx), \
-                    patch.object(pipeline, "F1_MCAP_THRESHOLD", 1000), \
+                    patch.dict(settings._run_values, {"mcap_cutoff": 1000}), \
                     patch.object(pipeline, "FundamentalAnalysis", FakeAnalysis), \
                     patch.object(currency, "_fetch_rate", side_effect=rate):
                 pipeline.calculate_f1_scores()

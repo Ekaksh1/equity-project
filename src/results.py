@@ -6,12 +6,14 @@ from typing import Any, Optional
 
 import pandas as pd
 
+from src import settings
 from src.config import (
     F_SCORE_COLUMN,
     F_SCORE_DETAILS_COLUMN,
     F_SCORE_SIGNAL_COLUMN_TEMPLATE,
     F_SCORE_STATUS_COLUMN,
     PROCESS_DATA_FILE_PATH,
+    SWING_SHEET,
     WEIGHTED_SCORE_COLUMN,
 )
 from src.currency import currency_sign, listing_currency
@@ -22,7 +24,6 @@ NUMBER_COLUMNS = [
     WEIGHTED_SCORE_COLUMN, "price_to_book",
 ]
 TEXT_COLUMNS = ["symbol", "name", "sector", "industry", F_SCORE_STATUS_COLUMN, "currency"]
-SWING_SHEET = "Swings_5"
 
 # Chart colours: a colourblind-safe set, always used for the same line.
 # Chart colours for the dark grey page (#2A2A2C); each line is at least 5:1 against it (see src/theme.py).
@@ -35,7 +36,9 @@ def load_results() -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return (stocks, swing levels). Stocks gain ``support`` and ``resistance`` columns."""
     with pd.ExcelFile(PROCESS_DATA_FILE_PATH) as book:
         df = with_standard_scores(pd.read_excel(book, sheet_name=0))
-        swings = pd.read_excel(book, sheet_name=SWING_SHEET) if SWING_SHEET in book.sheet_names else pd.DataFrame()
+        sheet = SWING_SHEET if SWING_SHEET in book.sheet_names else next(
+            (name for name in book.sheet_names if str(name).startswith("Swings_")), None)
+        swings = pd.read_excel(book, sheet_name=sheet) if sheet else pd.DataFrame()
     swings = swings.reindex(columns=["symbol", "Date", "Swing Type", "Swing Price"])
     for col in NUMBER_COLUMNS:
         df[col] = pd.to_numeric(df[col], errors="coerce") if col in df.columns else float("nan")
@@ -203,10 +206,12 @@ def chart_options(hist: pd.DataFrame, swings: pd.DataFrame, support: float, resi
     }
 
     known = set(dates)
+    scan = settings.current()
+    fast, slow = f"SMA {scan.fast_window}", f"SMA {scan.slow_window}"
     series = [
         price,
-        line("SMA 20", close.rolling(20).mean(), SMA20_COLOR),
-        line("SMA 50", close.rolling(50).mean(), SMA50_COLOR),
+        line(fast, close.rolling(scan.fast_window).mean(), SMA20_COLOR),
+        line(slow, close.rolling(scan.slow_window).mean(), SMA50_COLOR),
         line("EMA 20", close.ewm(span=20).mean(), EMA20_COLOR),
     ]
     down, up = "path://M0,0L10,0L5,9Z", "path://M0,9L10,9L5,0Z"
@@ -230,7 +235,7 @@ def chart_options(hist: pd.DataFrame, swings: pd.DataFrame, support: float, resi
         # EMA 20 runs close to SMA 20, so it starts hidden; click its legend entry to show it.
         "legend": {
             "top": 0, "left": 0, "textStyle": {"color": INK}, "selected": {"EMA 20": False},
-            "data": ["Price", "SMA 20", "SMA 50", "EMA 20", "Swing high", "Swing low"],
+            "data": ["Price", fast, slow, "EMA 20", "Swing high", "Swing low"],
         },
         "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross", "label": {"show": False}}},
         "axisPointer": {"link": [{"xAxisIndex": "all"}]},

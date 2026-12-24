@@ -8,12 +8,10 @@ from typing import Any, Callable, Iterable, Iterator, Optional, Union
 import pandas as pd
 from tqdm import tqdm
 
-from src import history
+from src import history, settings
 from src.config import (
     BREAKOUT_DATE_COLUMN_TEMPLATE,
     BREAKOUT_TYPE_COLUMN_TEMPLATE,
-    F1_MCAP_THRESHOLD,
-    F1_THRESHOLD,
     F_SCORE_COLUMN,
     F_SCORE_DETAILS_COLUMN,
     F_SCORE_NOT_APPLICABLE,
@@ -23,6 +21,7 @@ from src.config import (
     LEGACY_SCORE_COLUMN,
     PIOTROSKI_F1_SCORE_DATE_COLUMN,
     PROCESS_DATA_FILE_PATH,
+    SWING_SHEET,
     WEIGHTED_SCORE_COLUMN,
     get_current_csv_file,
     get_logger,
@@ -258,7 +257,7 @@ def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
     its last score is kept and the status column says the update failed.
     """
     if mcap_threshold is None:
-        mcap_threshold = F1_MCAP_THRESHOLD
+        mcap_threshold = settings.current().mcap_cutoff
     if not PROCESS_DATA_FILE_PATH.exists():
         raise FileNotFoundError("No processed data file. Run gather_equity_info first.")
     df = with_standard_scores(safe_read_excel(PROCESS_DATA_FILE_PATH))
@@ -348,7 +347,12 @@ def breakout_flags(hist: pd.DataFrame, lower_window: int = 20, upper_window: int
     return (flags & warm).fillna(False).astype(bool)
 
 
-def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type: str = "Classic Breakout") -> int:
+def scan_breakouts(lower_window: Optional[int] = None, upper_window: Optional[int] = None,
+                   breakout_type: str = "Classic Breakout") -> int:
+    scan = settings.current()
+    lower_window = scan.fast_window if lower_window is None else lower_window
+    upper_window = scan.slow_window if upper_window is None else upper_window
+    cutoff = scan.f_score_cutoff
     if not PROCESS_DATA_FILE_PATH.exists():
         raise FileNotFoundError("No processed data file. Run gather_equity_info first.")
     df = safe_read_excel(PROCESS_DATA_FILE_PATH)
@@ -357,9 +361,9 @@ def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type
     df = with_standard_scores(df)
     # Banks, insurers and lenders have no F-Score to filter on, so scan them on price alone.
     unfiltered = df.get(F_SCORE_STATUS_COLUMN, pd.Series(index=df.index, dtype=object)) == F_SCORE_NOT_APPLICABLE
-    eligible = df[(df[F_SCORE_COLUMN] >= F1_THRESHOLD) | unfiltered]
+    eligible = df[(df[F_SCORE_COLUMN] >= cutoff) | unfiltered]
     if eligible.empty:
-        logger.warning(f"No stocks with an F-Score of {F1_THRESHOLD:g} or more")
+        logger.warning(f"No stocks with an F-Score of {cutoff} or more")
 
     breakout_col = BREAKOUT_TYPE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
     breakout_date_col = BREAKOUT_DATE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
@@ -388,7 +392,8 @@ def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type
     return len(breakouts)
 
 
-def scan_swings(window: int = 5) -> int:
+def scan_swings(window: Optional[int] = None) -> int:
+    window = settings.current().swing_window if window is None else window
     if not PROCESS_DATA_FILE_PATH.exists():
         raise FileNotFoundError("No processed data file. Run gather_equity_info first.")
     df = safe_read_excel(PROCESS_DATA_FILE_PATH)
@@ -429,7 +434,7 @@ def scan_swings(window: int = 5) -> int:
     # Written even when empty, so levels from an earlier scan never linger.
     results.sort(key=lambda x: (x[0], pd.to_datetime(x[1])))
     swing_df = pd.DataFrame(results, columns=["symbol", "Date", "Swing Type", "Swing Price"])
-    safe_append_to_excel(swing_df, PROCESS_DATA_FILE_PATH, sheet_name=f"Swings_{window}")
+    safe_append_to_excel(swing_df, PROCESS_DATA_FILE_PATH, sheet_name=SWING_SHEET)
     return len(results)
 
 
