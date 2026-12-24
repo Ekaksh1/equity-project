@@ -283,11 +283,25 @@ signal with the backtest before it changes what the Today page shows.
     has a Database backup row with "Back up now". To restore, close the app and copy a backup over
     `data/history.db`.
 
-- [ ] **P5.2 Nifty 500 list with a trading-volume floor (M)** `[code]`
+- [x] **P5.2 Nifty 500 list with a trading-volume floor (M)** `[code]`
   - The F-Score edge in Indian studies is largest outside the biggest companies, so the bigger list
     is where every signal below matters most.
   - Drop stocks whose 20-day average traded value is below a floor (start at ₹5 crore a day), so
     stocks too thin to trade never show up. Measure how long the daily run takes on 500 stocks.
+  - Done 2026-12-24: Nifty 500 was already a built-in list. New scan setting "Volume floor"
+    (₹5 crore a day, 0 turns it off; `--volume-floor-crore`). The Breakouts step works out each
+    stock's `avg_traded_value` (close × volume, last 20 sessions, in rupees) and marks `thin`
+    stocks: still scored, never flagged as breakouts, shown on Stocks only under "Thin trading"
+    and Watching, left out of Today's F-Score changes. Market-cap cutoff default lowered from
+    ₹5,000 to ₹1,000 crore.
+  - Timed on a copy of the data, Nifty 500 (499 fetched; BAGMANE.NS has no Yahoo data):
+    first run 11.5 min (company info 230 s, F-Scores 378 s, breakouts 69 s, swings 11 s);
+    a normal day about 6 min (company info refreshes daily, prices about 70 s); the weekly
+    statement refresh day about 11.5 min. 421 scored, 70 financial firms not applicable.
+  - Finding: no Nifty 500 stock is thin at ₹5 crore (the least traded, UTIAMC, does ₹5.2 crore a
+    day; 5% are under ₹12 crore, 10% under ₹17 crore), and none is below ₹5,700 crore market cap.
+    The floor only bites on smaller lists (Smallcap 250 members also sit in the 500) or uploads;
+    raise it to ₹10-20 crore if the Nifty 500 should be thinned.
 
 - [ ] **P5.3 Near the 52-week high (S)** `[code]` `[research]`
   - In India, closeness to the 52-week high gave a steadier extra return than plain momentum
@@ -300,8 +314,9 @@ signal with the backtest before it changes what the Today page shows.
   - Show weak stocks (F-Score 0-3) as a warning on watched stocks: they lagged in every Indian study.
 
 - [ ] **P5.5 Compare the signals in one backtest (M)** `[code]`
-  - Breakout rule, 52-week high, the P5.4 pick, and each with a volume check (breakout-day volume
-    above its 20-day average; practitioner advice, no study). Against the Nifty 50, after costs.
+  - Breakout rule, 52-week high and the P5.4 pick, against the Nifty 50, after costs. (The
+    breakout rule already needs breakout-day volume above its 20-day average, so that volume
+    check is in it; the 52-week high and the P5.4 pick could be tried with and without one.)
   - Switch the Today page's main list to whichever holds up, and record why.
 
 - [ ] **P5.6 Beyond the F-Score (L)** `[research]`
