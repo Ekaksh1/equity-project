@@ -1,7 +1,7 @@
 """SQLite history of every analysis run: when it ran, how it went, and each stock's results.
 
-The Excel workbook stays the working copy that the pipeline reads and writes. After each run,
-its contents are copied here, so earlier results are never lost and runs can be compared.
+The current results live in the same file (see src/store.py). After each run they are copied
+into the history here, so earlier results are never lost and runs can be compared.
 """
 
 import json
@@ -100,6 +100,7 @@ def get_connection(db_path: Optional[Union[str, Path]] = None) -> Iterator[sqlit
     conn = sqlite3.connect(path, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")  # pages can read while a run writes
     try:
         with conn:
             yield conn
