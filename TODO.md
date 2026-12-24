@@ -271,6 +271,59 @@ Goal: the app opens on a short list of what changed today and why each stock is 
   has open. Tests now write their log to a throwaway folder.
 - [x] **P4.7 Split `src/ui.py`** (2026-12-23): replaced by one file per page in `src/pages/`.
 
+## P5: Sharper signals and more than the F-Score
+
+Researched 2026-12-24 (sources listed under each item). Build in this order; test every new
+signal with the backtest before it changes what the Today page shows.
+
+- [x] **P5.1 Back up the database (S)** `[code]`
+  - Everything now lives in `data/history.db`. Keep a weekly copy (SQLite's backup API, safe while
+    the app runs) in `data/backups/`, keep the last 8, and show the latest backup date on Settings.
+  - Done 2026-12-24: `src/backup.py`. The daily run backs up once a week (holidays too); Settings
+    has a Database backup row with "Back up now". To restore, close the app and copy a backup over
+    `data/history.db`.
+
+- [ ] **P5.2 Nifty 500 list with a trading-volume floor (M)** `[code]`
+  - The F-Score edge in Indian studies is largest outside the biggest companies, so the bigger list
+    is where every signal below matters most.
+  - Drop stocks whose 20-day average traded value is below a floor (start at ₹5 crore a day), so
+    stocks too thin to trade never show up. Measure how long the daily run takes on 500 stocks.
+
+- [ ] **P5.3 Near the 52-week high (S)** `[code]` `[research]`
+  - In India, closeness to the 52-week high gave a steadier extra return than plain momentum
+    (SSRN 4587697, 2004-2023). Mark stocks within 10% of their 52-week high; prices already come in.
+
+- [ ] **P5.4 Value plus momentum: the main pick (M)** `[research]`
+  - Studies found F-Score screening improves value stocks, and adding momentum improves it further,
+    with smaller drawdowns (Tikkanen & Aijo 2018; Patari et al. 2018).
+  - Pick: F-Score 7+, and either in the cheapest fifth by P/B or near the 52-week high.
+  - Show weak stocks (F-Score 0-3) as a warning on watched stocks: they lagged in every Indian study.
+
+- [ ] **P5.5 Compare the signals in one backtest (M)** `[code]`
+  - Breakout rule, 52-week high, the P5.4 pick, and each with a volume check (breakout-day volume
+    above its 20-day average; practitioner advice, no study). Against the Nifty 50, after costs.
+  - Switch the Today page's main list to whichever holds up, and record why.
+
+- [ ] **P5.6 Beyond the F-Score (L)** `[research]`
+  - Each is a second opinion to show beside the F-Score, not a replacement. Check what Yahoo's
+    statements give for each before building, and backtest before trusting it.
+  - Earnings quality: accruals (profit far above cash flow is a warning), and the Beneish M-Score
+    for signs of figures being massaged.
+  - Distress: the Altman Z-Score, as a "risk of trouble" flag beside the F-Score.
+  - Quality and price together: Greenblatt's Magic Formula (high return on capital, high
+    earnings yield), as a ranking.
+  - Steadier companies: return on capital over 5 years and low price swings (low volatility).
+  - India-specific: promoter holding and pledged shares. Yahoo does not give these, so this needs
+    another source (as P2.7 does).
+
+- Sources: [Singh & Kaur 2015](https://www.emerald.com/insight/content/doi/10.1108/IJLMA-09-2014-0055/full/html),
+  [ISB thesis](https://eprints.exchange.isb.edu/2415/1/Fundamental%20Analysis%20Evidence%20from%20India.pdf),
+  [IIM Calcutta](https://ir.iimcal.ac.in:8443/jspui/handle/123456789/4128?mode=full),
+  [SSRN 4587697](https://www.scribd.com/document/694152012/SSRN-id4587697),
+  [Tikkanen & Aijo 2018](https://ideas.repec.org/a/pal/assmgt/v19y2018i7d10.1057_s41260-018-0098-3.html),
+  [Patari et al. 2018](https://ideas.repec.org/a/kap/rqfnac/v51y2018i3d10.1007_s11156-017-0689-y.html),
+  [Cardiff 2025](https://orca.cardiff.ac.uk/id/eprint/189413/1/thesis-1616442.pdf).
+
 ## Not now
 
 - User accounts, cloud hosting or a mobile app: settle P2.6 first.

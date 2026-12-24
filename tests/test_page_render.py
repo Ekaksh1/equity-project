@@ -79,7 +79,7 @@ class TestPagesRender(unittest.TestCase):
             "/stocks?stock=HDFCBANK.NS": ["HDFC Bank"],
             "/performance": ["Track record", "No breakouts recorded yet"],
             "/performance?tab=backtest": ["No backtest yet"],
-            "/settings": ["Runs use", "Run history", "Yahoo data check"],
+            "/settings": ["Runs use", "Run history", "Yahoo data check", "Database backup", "No backup yet"],
         }, table_rows={"/stocks": ["TCS.NS", "HDFCBANK.NS", "ITC.NS"]})
 
     def test_with_no_results_yet(self):

@@ -8,7 +8,7 @@ from nicegui import run as background
 from nicegui import ui
 from nicegui.events import UploadEventArguments
 
-from src import autorun, data_check, history, runner, settings, stock_lists, store, theme
+from src import autorun, backup, data_check, history, runner, settings, stock_lists, store, theme
 from src.config import (
     LOG_FILE_PATH,
     SETTING_PROBLEMS,
@@ -52,6 +52,7 @@ def settings_page() -> None:
         _setting("Daily run", _daily_run)
         _setting("Yahoo data check", _data_check)
         _setting("Run history", _run_history)
+        _setting("Database backup", _backup)
         with ui.expansion("Advanced").classes("w-full").style("margin-top: 8px"):
             _advanced(current_label)
 
@@ -201,6 +202,26 @@ def _data_check() -> None:
 
     check_button.on_click(check_now)
     show(data_check.last_result())
+
+
+def _backup() -> None:
+    ui.label("Once a week the daily run copies the database (results, run history, watchlist) "
+             "to data/backups, keeping the last 8.").classes("soft")
+    state = ui.label(backup.summary())
+    backup_button = button("Back up now")
+
+    async def back_up_now() -> None:
+        backup_button.disable()
+        try:
+            await background.io_bound(backup.make_backup)
+        except Exception as e:
+            ui.notify(f"Backup failed: {e}", color="negative")
+        if state.is_deleted:
+            return
+        state.set_text(backup.summary())
+        backup_button.enable()
+
+    backup_button.on_click(back_up_now)
 
 
 # ----- run history -----

@@ -91,6 +91,12 @@ def run_if_due() -> int:
         logger.error(f"Scheduled run: could not check for a trading day: {e}")
         return 1
     logger.info(f"Scheduled run: {reason}")
+    try:
+        from src import backup
+
+        backup.backup_if_due()  # weekly, on trading days and holidays alike
+    except Exception as e:
+        logger.warning(f"Scheduled run: could not back up the database: {e}")
     if not due:
         return 0
 
