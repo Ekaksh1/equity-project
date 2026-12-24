@@ -80,6 +80,17 @@ class TestEmptyScansClearOldResults(WorkbookTest):
             pipeline.scan_swings()
         self.assertTrue(safe_read_excel(self.xlsx, sheet_name="Swings").empty)
 
+    def test_swings_replace_older_swing_sheets(self):
+        safe_write_excel(pd.DataFrame({"symbol": ["A.NS"]}), self.xlsx)
+        for old in ("Swings_5", "Swings_2"):
+            safe_write_excel(pd.DataFrame({"Swing Price": [1.0]}), self.xlsx, sheet_name=old)
+        safe_write_excel(pd.DataFrame({"note": ["keep me"]}), self.xlsx, sheet_name="Notes")
+        with patch.object(EquityTicker, "get_historical_data", lambda self, years_ago=1: pd.DataFrame()):
+            pipeline.scan_swings()
+        with pd.ExcelFile(self.xlsx) as book:
+            self.assertEqual(book.sheet_names, ["Sheet1", "Notes", "Swings"])
+        self.assertEqual(safe_read_excel(self.xlsx)["symbol"].tolist(), ["A.NS"])
+
 
 class TestSafeSave(WorkbookTest):
     def test_locked_file_is_left_intact_with_a_clear_error(self):

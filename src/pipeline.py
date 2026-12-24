@@ -463,7 +463,9 @@ def scan_swings(window: Optional[int] = None) -> int:
     # Written even when empty, so levels from an earlier scan never linger.
     results.sort(key=lambda x: (x[0], pd.to_datetime(x[1])))
     swing_df = pd.DataFrame(results, columns=["symbol", "Date", "Swing Type", "Swing Price"])
-    safe_append_to_excel(swing_df, PROCESS_DATA_FILE_PATH, sheet_name=SWING_SHEET)
+    # Older versions named the sheet after the window (Swings_5); drop those so downloads hold one.
+    safe_append_to_excel(swing_df, PROCESS_DATA_FILE_PATH, sheet_name=SWING_SHEET,
+                         drop_sheets=lambda name: name.startswith(f"{SWING_SHEET}_"))
     return len(results)
 
 
