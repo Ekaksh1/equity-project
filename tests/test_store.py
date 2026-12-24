@@ -176,6 +176,14 @@ class TestImportWorkbook(StoreTest):
         self.assertEqual(self.book.read_bytes(), b"not a workbook")
         self.assertFalse(self.backup.exists())
 
+    def test_a_failed_copy_says_the_file_is_left_in_place(self):
+        self.book.write_bytes(b"not a workbook")
+        with self.assertLogs("src.store", level="ERROR") as logs:
+            self.run_import()
+        message = " ".join(logs.output)
+        self.assertIn("left in place", message)
+        self.assertNotIn("try again", message)
+
     def test_a_failed_rename_keeps_the_data_and_retries_only_the_rename(self):
         write_workbook(self.book, {"Sheet1": sample_stocks(), "Swings": sample_swings()})
         real_rename = Path.rename
@@ -363,3 +371,28 @@ class TestWholeTableOrOld(StoreTest):
             back = store.read_stocks(db_path=self.db)
         self.assertEqual(fired, [1])
         self.assertEqual(back["x"].tolist(), ["a", "b"])
+
+
+class TestAppStart(unittest.TestCase):
+    def test_app_start_leaves_the_copy_to_a_run_in_progress(self):
+        import app as equity_app
+        from src import pipeline
+        with patch.object(pipeline, "run_lock_held", return_value=True), \
+                patch.object(store, "import_workbook_once") as copy_in, \
+                patch.object(equity_app.history, "import_workbook_once") as history_in, \
+                patch.object(store, "remove_empty_old_database") as old_db:
+            equity_app.start_up()
+        copy_in.assert_not_called()
+        history_in.assert_not_called()
+        old_db.assert_called_once()
+
+    def test_app_start_copies_the_workbook_in_when_no_run_is_going(self):
+        import app as equity_app
+        from src import pipeline
+        with patch.object(pipeline, "run_lock_held", return_value=False), \
+                patch.object(store, "import_workbook_once") as copy_in, \
+                patch.object(equity_app.history, "import_workbook_once") as history_in, \
+                patch.object(store, "remove_empty_old_database"):
+            equity_app.start_up()
+        copy_in.assert_called_once()
+        history_in.assert_called_once()

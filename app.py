@@ -4,7 +4,7 @@ from fastapi import Request
 from fastapi.responses import RedirectResponse
 from nicegui import app, ui
 
-from src import history, store, theme
+from src import history, pipeline, store, theme
 from src.config import FILE_DIR, PROCESS_DATA_FILE_PATH, get_logger
 from src.pages.performance import performance_page
 from src.pages.settings import settings_page
@@ -41,19 +41,26 @@ def register_pages() -> None:
         app.get(old, include_in_schema=False)(go)
 
 
-def run_app(**kwargs):
-    FILE_DIR.mkdir(parents=True, exist_ok=True)
-    Path(PROCESS_DATA_FILE_PATH).parent.mkdir(parents=True, exist_ok=True)
-    cleanup_old_uploads(FILE_DIR)
-    for start, problem in (
-        (store.import_workbook_once, "Could not move the old workbook into the database"),
-        (history.import_workbook_once, "Could not start the run history"),
-        (store.remove_empty_old_database, "Could not delete the old, empty equity.db"),
-    ):
+def start_up() -> None:
+    """One-time moves at app start. A run going now (the daily run) copies the workbook in itself."""
+    steps = [(store.remove_empty_old_database, "Could not delete the old, empty equity.db")]
+    if pipeline.run_lock_held():
+        logger.info("A run is going; it moves the old workbook into the database itself")
+    else:
+        steps[:0] = [(store.import_workbook_once, "Could not move the old workbook into the database"),
+                     (history.import_workbook_once, "Could not start the run history")]
+    for start, problem in steps:
         try:
             start()
         except Exception as e:
             logger.error(f"{problem}: {e}")
+
+
+def run_app(**kwargs):
+    FILE_DIR.mkdir(parents=True, exist_ok=True)
+    Path(PROCESS_DATA_FILE_PATH).parent.mkdir(parents=True, exist_ok=True)
+    cleanup_old_uploads(FILE_DIR)
+    start_up()
 
     register_pages()
 

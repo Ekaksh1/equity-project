@@ -215,8 +215,9 @@ def _backup_name(path: Path) -> Path:
 def import_workbook_once(workbook: PathLike = None, db_path: PathLike = None) -> None:
     """Copy the old workbook's results in, once, then rename the file so it is kept as a backup.
 
-    A failed copy keeps nothing and leaves the file; the next start tries again. A failed
-    rename (the file open in Excel) keeps the copied results and only retries the rename.
+    A failed copy keeps nothing and leaves the file where it is; once a run saves new results,
+    it is not tried again. A failed rename (the file open in Excel) keeps the copied results
+    and only retries the rename.
     """
     path = Path(workbook) if workbook else Path(config.PROCESS_DATA_FILE_PATH)
     if not path.exists():
@@ -230,7 +231,8 @@ def import_workbook_once(workbook: PathLike = None, db_path: PathLike = None) ->
             write_swings(swings, db_path)
             write_stocks(stocks, db_path)
         except Exception as e:
-            logger.error(f"Could not copy {path.name} into the database; will try again: {e}")
+            logger.error(f"Could not copy {path.name} into the database ({e}). It is left in place; "
+                         "its old results are not used, and the next run starts fresh.")
             clear(db_path)
             return
         with database.get_connection(db_path) as conn:
