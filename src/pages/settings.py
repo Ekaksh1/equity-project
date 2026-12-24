@@ -1,5 +1,6 @@
 """Settings: the stock list, the daily run, the Yahoo data check and run history; rarer tools under Advanced."""
 
+from datetime import datetime
 from typing import Any, Optional
 
 import pandas as pd
@@ -7,19 +8,15 @@ from nicegui import run as background
 from nicegui import ui
 from nicegui.events import UploadEventArguments
 
-from src import autorun, data_check, history, runner, settings, stock_lists, theme
+from src import autorun, data_check, history, runner, settings, stock_lists, store, theme
 from src.config import (
     LOG_FILE_PATH,
-    PROCESS_DATA_FILE_PATH,
     SETTING_PROBLEMS,
     get_current_csv_file,
     get_logger,
 )
 from src.pages.common import button, empty
 from src.pipeline import STEP_NAMES
-from src.utils import (
-    safe_read_excel,
-)
 
 logger = get_logger(__name__)
 RUN_HISTORY_ROWS = 10
@@ -324,7 +321,8 @@ def _advanced(current_label: ui.label) -> None:
         ui.html("<h3>All results</h3>", sanitize=False)
         ui.label("Download every column of the latest results, or clear them. Run history and the watchlist stay.").classes("soft")
         with ui.row().classes("gap-2"):
-            button("Download all results", _download_data)
+            button("Download all results (Excel)", lambda: _download_data("xlsx"))
+            button("Download all results (CSV)", lambda: _download_data("csv"))
             ui.button("Clear all results", on_click=_clear_data, color=None).props("flat no-caps").classes(
                 "ledger-text-btn").style(f"color: {theme.COLOURS['down']}")
 
@@ -391,32 +389,54 @@ def _create_sample() -> None:
     ui.notify("Sample CSV downloaded", color="positive")
 
 
-def _download_data() -> None:
-    if not PROCESS_DATA_FILE_PATH.exists():
-        ui.notify("No results yet", color="negative")
-        return
+CLEAR_TEXT = ("This clears the latest results. Run history and the watchlist stay. "
+              "It cannot be undone, but the next run makes them again.")
+
+
+def all_results_file(kind: str) -> tuple[bytes, str]:
+    """The latest results as a download: Excel has every column and the swing levels, CSV the stocks."""
+    if not store.has_results():
+        raise ValueError("No results yet")
+    stamp = f"{datetime.now():%Y%m%d_%H%M%S}"
+    if kind == "xlsx":
+        return store.export_workbook(), f"equity_results_{stamp}.xlsx"
+    from src.models import with_standard_scores
+    from src.results import download_frame
+    csv = download_frame(with_standard_scores(store.read_stocks())).to_csv(index=False)
+    return csv.encode("utf-8-sig"), f"equity_results_{stamp}.csv"
+
+
+def clear_results() -> None:
+    if runner.get_state().running:
+        raise RuntimeError("Wait for the analysis to finish first.")
+    store.clear()
+
+
+def _download_data(kind: str) -> None:
     try:
-        from src.models import with_standard_scores
-        from src.pages.stocks import _download
-        _download(with_standard_scores(safe_read_excel(PROCESS_DATA_FILE_PATH)), "csv")
+        data, name = all_results_file(kind)
+    except ValueError as e:
+        ui.notify(str(e), color="negative")
+        return
     except Exception as e:
         ui.notify(f"Download error: {e}", color="negative")
+        return
+    ui.download(data, name)
 
 
 def _clear_data() -> None:
     def do_clear() -> None:
-        if runner.get_state().running:
-            ui.notify("Wait for the analysis to finish first.", color="warning")
+        try:
+            clear_results()
+        except RuntimeError as e:
+            ui.notify(str(e), color="warning")
             return
-        if PROCESS_DATA_FILE_PATH.exists():
-            PROCESS_DATA_FILE_PATH.unlink()
         ui.notify("All results cleared", color="positive")
         ui.navigate.reload()
 
     with ui.dialog() as dialog, ui.card().classes("w-96"):
         ui.html("<h3>Clear all results?</h3>", sanitize=False)
-        ui.label("This deletes the latest results workbook. Run history and the watchlist stay. "
-                 "It cannot be undone, but the next run makes it again.")
+        ui.label(CLEAR_TEXT)
         with ui.row().classes("gap-2 justify-end w-full").style("margin-top: 12px"):
             ui.button("Cancel", on_click=dialog.close, color=None).props("flat no-caps").classes("ledger-text-btn")
             button("Clear all results", lambda: (do_clear(), dialog.close()), primary=True)

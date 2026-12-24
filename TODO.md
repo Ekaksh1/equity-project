@@ -86,7 +86,7 @@ Goal: the app opens on a short list of what changed today and why each stock is 
   thread with per-symbol progress. A lock file in `data/` allows one run at a time across CLI and UI,
   and the workbook is swapped in whole, so pages never read a half-written file.
 
-- [ ] **P1.4 Move working storage to SQLite (L)** `[code]`
+- [x] **P1.4 Move working storage to SQLite (L)** `[code]`
   - Done 2026-12-22: every run, from the dashboard or command line, is saved to `data/history.db`
     with its settings, result, failures and a copy of each stock's results and swing levels. The
     workbook is imported once as the first run. The Pipeline page lists past runs.
@@ -96,9 +96,11 @@ Goal: the app opens on a short list of what changed today and why each stock is 
     - [x] Add columns for the F-Score status and the nine signals.
     - [x] Create the schema on first use and store a schema version.
     - [x] Import the existing workbook once.
-    - [ ] Switch the pipeline and UI to read and write SQLite instead of the workbook.
-    - [ ] Keep Excel for downloads only.
-    - [ ] Delete the empty, unused `data/equity.db` left by the old version of `database.py`.
+    - [x] Switch the pipeline and UI to read and write SQLite instead of the workbook (2026-12-24:
+      `src/store.py`, tables `current_stocks` and `current_swings`; the workbook is copied in once
+      and kept as `processed_data.imported.xlsx`).
+    - [x] Keep Excel for downloads only (Settings → Advanced: Excel or CSV).
+    - [x] Delete the empty, unused `data/equity.db` left by the old version of `database.py`.
 
 - [x] **P1.5 Refresh financial statements** (2026-12-22): saved on disk and reused for 7 days
   (`STATEMENTS_MAX_AGE_DAYS`). Incomplete statements are not saved.

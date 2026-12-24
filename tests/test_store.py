@@ -258,3 +258,49 @@ class TestOldDatabase(StoreTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSettingsResults(StoreTest):
+    def setUp(self):
+        super().setUp()
+        from src import database
+        p = patch.object(database, "DB_PATH", self.db)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_downloads_need_results(self):
+        from src.pages import settings as page
+        with self.assertRaisesRegex(ValueError, "No results yet"):
+            page.all_results_file("xlsx")
+
+    def test_excel_download_is_the_full_export(self):
+        from src.pages import settings as page
+        store.write_stocks(sample_stocks(), db_path=self.db)
+        store.write_swings(sample_swings(), db_path=self.db)
+        data, name = page.all_results_file("xlsx")
+        self.assertTrue(name.startswith("equity_results_") and name.endswith(".xlsx"))
+        self.assertEqual(data, store.export_workbook(db_path=self.db))
+
+    def test_csv_download_has_the_stocks(self):
+        from src.pages import settings as page
+        store.write_stocks(sample_stocks(), db_path=self.db)
+        data, name = page.all_results_file("csv")
+        self.assertTrue(name.endswith(".csv"))
+        self.assertEqual(pd.read_csv(BytesIO(data))["symbol"].tolist(), ["TCS.NS", "ITC.NS"])
+
+    def test_clear_results(self):
+        from src.pages import settings as page
+        store.write_stocks(sample_stocks(), db_path=self.db)
+        page.clear_results()
+        self.assertFalse(store.has_results(db_path=self.db))
+        self.assertNotIn("workbook", page.CLEAR_TEXT)
+        self.assertIn("This clears the latest results.", page.CLEAR_TEXT)
+
+    def test_clear_waits_for_a_run(self):
+        from src import runner
+        from src.pages import settings as page
+        store.write_stocks(sample_stocks(), db_path=self.db)
+        with patch.object(runner, "get_state", return_value=runner.RunState(running=True)):
+            with self.assertRaisesRegex(RuntimeError, "Wait for the analysis"):
+                page.clear_results()
+        self.assertTrue(store.has_results(db_path=self.db))

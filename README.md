@@ -90,6 +90,7 @@ equity-project/
 │   ├── config.py       # Paths, thresholds, and logging setup
 │   ├── models.py       # EquityTicker and FundamentalAnalysis
 │   ├── database.py     # SQLite run history (data/history.db)
+│   ├── store.py        # The current results, in the same database
 │   ├── history.py      # Saves each run and its results to the history
 │   ├── changes.py      # Compares the latest run with the one before
 │   ├── stock_lists.py  # Nifty index lists from niftyindices.com
@@ -118,11 +119,23 @@ equity-project/
 └── pyproject.toml      # Project configuration
 ```
 
+## Where results are kept
+
+The latest results and their swing levels live in `data/history.db`, next to the run history.
+Each save replaces them in one go, so a page never shows half-written results, and nothing
+breaks if an Excel file is open. For a spreadsheet, use **Download all results** on Settings →
+Advanced: Excel has every column plus the swing levels, CSV the stocks. The Stocks page
+downloads the table as filtered.
+
+Results kept before this change in `data/processed_data.xlsx` are copied into the database once,
+at the next run or app start, and the file is renamed `processed_data.imported.xlsx` as a backup.
+If it is open in Excel then, the copy is kept and only the rename is tried again later. An empty
+`data/equity.db` from an old version is deleted.
+
 ## Run history
 
 Every run is saved to `data/history.db`, with the date, settings, result and each stock's
-score, signals, price, breakout and swing levels. The workbook `data/processed_data.xlsx` still
-holds the latest results. Settings lists past runs, and the Today page shows what changed
+score, signals, price, breakout and swing levels. Settings lists past runs, and the Today page shows what changed
 since the run before: new and ended breakouts, F-Score changes and the signals behind them.
 
 ## Watchlist
@@ -207,7 +220,7 @@ These live in [src/config.py](src/config.py):
 - `DEFAULT_SYMBOL_SUFFIX`: Added to symbols without one (default `.NS`; set to empty to add none)
 - `INFO_MAX_AGE_HOURS`: Step 0 re-fetches company info older than this (default `24`)
 - `STATEMENTS_MAX_AGE_DAYS`: Financial statements are downloaded again after this many days (default `7`)
-- `PROCESS_DATA_FILE_PATH`: Output workbook path (`data/processed_data.xlsx`)
+- `PROCESS_DATA_FILE_PATH`: The old results workbook (`data/processed_data.xlsx`), read once to move its results into the database
 
 A number setting that is not a number, or is out of range, is ignored: the app uses the default,
 logs a warning and lists it at the top of the Settings page. A bad saved scan setting is ignored
@@ -223,7 +236,7 @@ average assets, so each check needs three years of balance sheets.
 - A check is **unknown** when Yahoo lacks the data, and earns no point. With fewer than 7 known checks,
   no score is given.
 - The older weighted score (50/30/20 points for profitability, debt and liquidity, and efficiency, out
-  of 100) is still saved as `Weighted F-Score` in the workbook and the CSV download, for comparison.
+  of 100) is still saved as `Weighted F-Score` in the results and the downloads, for comparison.
   Workbooks and runs saved before the change get their 0-9 score from their saved checks.
 - **Value stocks** are the cheapest fifth of your list by price-to-book (Yahoo's figure, already in the
   trading currency). Piotroski found the score works best on them. The Stocks page has a Value chip, a
@@ -231,7 +244,7 @@ average assets, so each check needs three years of balance sheets.
 - **Banks, insurers and lenders are not scored**, because they do not report figures such as a current
   ratio. They skip the F-Score filter and are scanned for breakouts on price alone.
 - `F-Score Status` shows the result, such as `6 of 8 passed, 1 unknown`, or why there is no score. The
-  `Signal:` columns in the workbook list each signal.
+  `Signal:` columns in the downloads list each signal.
 
 ## Documentation
 
