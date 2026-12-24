@@ -304,3 +304,62 @@ class TestSettingsResults(StoreTest):
             with self.assertRaisesRegex(RuntimeError, "Wait for the analysis"):
                 page.clear_results()
         self.assertTrue(store.has_results(db_path=self.db))
+
+
+class TestWholeTableOrOld(StoreTest):
+    """A write swaps the whole table in one go, and a read never mixes two versions."""
+
+    def traced(self, on_statement, skip=0):
+        """Patch the store's connections: ``on_statement(sql)`` runs before each statement of one of them.
+
+        ``skip`` passes over that many connections first. An error inside ``on_statement`` is
+        swallowed by SQLite, so a reader that fails there simply records nothing.
+        """
+        from contextlib import contextmanager
+
+        from src import database
+        real = database.get_connection
+        opened = {"n": 0}
+
+        @contextmanager
+        def connection(db_path=None):
+            with real(db_path) as conn:
+                opened["n"] += 1
+                if opened["n"] == skip + 1:
+                    conn.set_trace_callback(on_statement)
+                yield conn
+        return patch.object(database, "get_connection", connection)
+
+    def test_reader_never_sees_the_gap_between_drop_and_rename(self):
+        store.write_stocks(pd.DataFrame({"symbol": ["OLD.NS"]}), db_path=self.db)
+        seen = []
+
+        def mid_swap(sql):
+            if sql.lstrip().upper().startswith("ALTER TABLE"):
+                seen.append((store.has_results(db_path=self.db), store.read_stocks(db_path=self.db)["symbol"].tolist()))
+        with self.traced(mid_swap, skip=1):  # the first connection writes the side table
+            store.write_stocks(pd.DataFrame({"symbol": ["NEW.NS"]}), db_path=self.db)
+        self.assertEqual(seen, [(True, ["OLD.NS"])])
+        self.assertEqual(store.read_stocks(db_path=self.db)["symbol"].tolist(), ["NEW.NS"])
+
+    def test_a_failure_after_the_drop_keeps_the_old_results(self):
+        store.write_stocks(pd.DataFrame({"symbol": ["OLD.NS"], "n": [1]}), db_path=self.db)
+        with patch.object(store.json, "dumps", side_effect=ValueError("boom")):
+            with self.assertRaises(ValueError):
+                store.write_stocks(pd.DataFrame({"symbol": ["NEW.NS"], "n": [2]}), db_path=self.db)
+        back = store.read_stocks(db_path=self.db)
+        self.assertEqual(back["symbol"].tolist(), ["OLD.NS"])
+        self.assertEqual(back["n"].tolist(), [1])
+
+    def test_a_read_uses_one_version_of_table_and_types(self):
+        store.write_stocks(pd.DataFrame({"symbol": ["A.NS", "B.NS"], "x": ["a", "b"]}), db_path=self.db)
+        fired = []
+
+        def between(sql):
+            if "FROM meta" in sql and not fired:
+                fired.append(1)
+                store.write_stocks(pd.DataFrame({"symbol": ["A.NS", "B.NS"], "x": [1, 2]}), db_path=self.db)
+        with self.traced(between):
+            back = store.read_stocks(db_path=self.db)
+        self.assertEqual(fired, [1])
+        self.assertEqual(back["x"].tolist(), ["a", "b"])

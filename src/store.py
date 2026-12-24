@@ -85,7 +85,12 @@ def _restore(df: pd.DataFrame, kinds: dict[str, str]) -> pd.DataFrame:
 
 
 def _swap_in(conn: sqlite3.Connection, table: str, kinds: dict[str, str]) -> None:
-    """Put the written ``<table>_new`` in place of ``table`` and record its column types."""
+    """Put the written ``<table>_new`` in place of ``table`` and record its column types.
+
+    sqlite3 does not open a transaction for DROP or ALTER on its own, so one is begun here:
+    a reader sees the old table or the new one, and a failure part-way keeps the old one.
+    """
+    conn.execute("BEGIN IMMEDIATE")
     conn.execute(f'DROP TABLE IF EXISTS "{table}"')
     conn.execute(f'ALTER TABLE "{table}_new" RENAME TO "{table}"')
     conn.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (f"{table}_types", json.dumps(kinds)))
@@ -117,6 +122,7 @@ def _write(df: pd.DataFrame, table: str, db_path: PathLike) -> None:
 def _read(table: str, db_path: PathLike) -> Optional[pd.DataFrame]:
     with database.get_connection(db_path) as conn:
         _ensure_meta(conn)
+        conn.execute("BEGIN")  # one snapshot, so the rows and their type record match
         if not _exists(conn, table):
             return None
         df = pd.read_sql(f'SELECT * FROM "{table}"', conn)
