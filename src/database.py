@@ -16,7 +16,7 @@ import pandas as pd
 from src.config import DATA_DIR
 
 DB_PATH: Path = DATA_DIR / "history.db"
-SCHEMA_VERSION = 3  # 2 added signals, 3 the watchlist
+SCHEMA_VERSION = 4  # 2 added signals, 3 the watchlist, 4 the 0-9 standard_score
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS run_stocks (
     dividend_yield REAL,
     beta REAL,
     info_updated_at TEXT,
-    f_score REAL,
+    f_score REAL,                -- the weighted score, 0-100
+    standard_score REAL,         -- checks passed, 0-9: the score the pages show
     f_score_status TEXT,
     signals TEXT,                -- JSON {signal: pass, fail or unknown}
     signal_details TEXT,         -- JSON {signal: figures}
@@ -126,9 +127,27 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _add_standard_scores(conn: sqlite3.Connection) -> None:
+    """Add run_stocks.standard_score to an older database and fill it from each row's saved checks."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(run_stocks)")}
+    if "standard_score" in columns:
+        return
+    conn.execute("ALTER TABLE run_stocks ADD COLUMN standard_score REAL")
+    rows = conn.execute("SELECT run_id, symbol, signals FROM run_stocks WHERE f_score IS NOT NULL AND signals IS NOT NULL")
+    filled = []
+    for row in rows.fetchall():
+        try:
+            checks = json.loads(row["signals"])
+        except (TypeError, ValueError):
+            continue
+        filled.append((sum(value == "pass" for value in checks.values()), row["run_id"], row["symbol"]))
+    conn.executemany("UPDATE run_stocks SET standard_score = ? WHERE run_id = ? AND symbol = ?", filled)
+
+
 def init_schema(db_path: Optional[Union[str, Path]] = None) -> None:
     with get_connection(db_path) as conn:
         conn.executescript(SCHEMA)
+        _add_standard_scores(conn)
         row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
         if row is None:
             conn.execute("INSERT INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
@@ -204,6 +223,7 @@ def recent_runs(limit: int = 20, db_path: Optional[Union[str, Path]] = None) -> 
 
 
 def run_stocks(run_id: int, db_path: Optional[Union[str, Path]] = None) -> pd.DataFrame:
+    init_schema(db_path)
     with get_connection(db_path) as conn:
         return pd.read_sql_query("SELECT * FROM run_stocks WHERE run_id = ? ORDER BY symbol", conn, params=(run_id,))
 

@@ -10,7 +10,7 @@ from src import changes, database
 
 def stock(symbol, score=None, breakout=0, signals=None, status=None, name=None):
     return {
-        "symbol": symbol, "name": name or symbol.split(".")[0].title(), "f_score": score, "breakout": breakout,
+        "symbol": symbol, "name": name or symbol.split(".")[0].title(), "standard_score": score, "breakout": breakout,
         "signals": json.dumps(signals) if signals else None, "f_score_status": status,
     }
 
@@ -30,13 +30,13 @@ class TestChanges(unittest.TestCase):
 
     def test_no_runs_and_one_run(self):
         self.assertIsNone(self.latest())
-        self.save_run([stock("TCS.NS", 50)], failures={"BAD.NS": "no data"})
+        self.save_run([stock("TCS.NS", 5)], failures={"BAD.NS": "no data"})
         found = self.latest()
         self.assertIsNone(found.previous)
         self.assertEqual(found.not_fetched, {"BAD.NS": "no data"})
 
     def test_nothing_changed(self):
-        same = [stock("TCS.NS", 57.5, signals={"Positive ROA": "pass"}), stock("HDFCBANK.NS")]
+        same = [stock("TCS.NS", 5, signals={"Positive ROA": "pass"}), stock("HDFCBANK.NS")]
         self.save_run(same)
         self.save_run(same)
         found = self.latest()
@@ -45,17 +45,17 @@ class TestChanges(unittest.TestCase):
 
     def test_breakouts_scores_and_membership(self):
         self.save_run([
-            stock("TCS.NS", 25, signals={"Positive ROA": "pass", "Rising ROA": "fail", "No new shares": "pass"}),
-            stock("ITC.NS", 35, breakout=1),
-            stock("BSE.NS", 80),
-            stock("OLD.NS", 40),
-            stock("GONE.NS", 60, signals={"Positive ROA": "pass"}),
+            stock("TCS.NS", 3, signals={"Positive ROA": "pass", "Rising ROA": "fail", "No new shares": "pass"}),
+            stock("ITC.NS", 3, breakout=1),
+            stock("BSE.NS", 8),
+            stock("OLD.NS", 4),
+            stock("GONE.NS", 6, signals={"Positive ROA": "pass"}),
         ])
         self.save_run([
-            stock("TCS.NS", 47.5, breakout=1, signals={"Positive ROA": "pass", "Rising ROA": "pass", "No new shares": "fail"}),
-            stock("ITC.NS", 35),
-            stock("BSE.NS", 72.5),
-            stock("NEW.NS", 50),
+            stock("TCS.NS", 5, breakout=1, signals={"Positive ROA": "pass", "Rising ROA": "pass", "No new shares": "fail"}),
+            stock("ITC.NS", 3),
+            stock("BSE.NS", 7),
+            stock("NEW.NS", 5),
             stock("GONE.NS", None, status="Update failed, showing the last score: timeout"),
         ])
         found = self.latest()
@@ -67,7 +67,7 @@ class TestChanges(unittest.TestCase):
         by_symbol = {c.symbol: c for c in found.score_changes}
         self.assertEqual([c.symbol for c in found.score_changes], ["TCS.NS", "BSE.NS", "GONE.NS"])  # biggest first
         tcs = by_symbol["TCS.NS"]
-        self.assertEqual((tcs.before, tcs.after, tcs.crossed), (25, 47.5, "now above 30"))
+        self.assertEqual((tcs.before, tcs.after, tcs.crossed), (3, 5, "now 4 or more"))
         self.assertEqual(tcs.flipped, [("Rising ROA", "fail", "pass"), ("No new shares", "pass", "fail")])
         self.assertEqual(by_symbol["BSE.NS"].crossed, "")
         gone = by_symbol["GONE.NS"]
@@ -76,11 +76,11 @@ class TestChanges(unittest.TestCase):
         self.assertNotIn("ITC.NS", by_symbol)
 
     def test_failed_runs_are_skipped(self):
-        self.save_run([stock("TCS.NS", 50)])
+        self.save_run([stock("TCS.NS", 5)])
         self.save_run([], status="failed")
-        self.save_run([stock("TCS.NS", 30)])
+        self.save_run([stock("TCS.NS", 3)])
         found = self.latest()
-        self.assertEqual([(c.before, c.after, c.crossed) for c in found.score_changes], [(50, 30, "now 30 or below")])
+        self.assertEqual([(c.before, c.after, c.crossed) for c in found.score_changes], [(5, 3, "now below 4")])
 
 
 if __name__ == "__main__":

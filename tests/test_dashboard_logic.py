@@ -15,7 +15,7 @@ from src.models import EquityTicker
 from src.pages import stocks as stocks_page
 from src.utils import FileHandlingError, safe_read_excel, safe_write_excel
 
-SCORE = "Piotroski F1 Score"
+SCORE = "F-Score"
 
 
 class WorkbookTest(unittest.TestCase):
@@ -69,7 +69,7 @@ class TestRunner(WorkbookTest):
 
 class TestEmptyScansClearOldResults(WorkbookTest):
     def test_breakouts(self):
-        safe_write_excel(pd.DataFrame({"symbol": ["A.NS"], SCORE: [10.0], "Classic Breakout": [True]}), self.xlsx)
+        safe_write_excel(pd.DataFrame({"symbol": ["A.NS"], SCORE: [1], "Classic Breakout": [True]}), self.xlsx)
         self.assertEqual(pipeline.scan_breakouts(), 0)
         self.assertEqual(safe_read_excel(self.xlsx)["Classic Breakout"].tolist(), [False])
 
@@ -100,7 +100,7 @@ class TestResults(WorkbookTest):
             "sector": ["Technology", "Financial Services", None],
             "market_capitalization": [9.0e12, 1.3e13, None],
             "current_price": [2540.0, 876.0, None],
-            SCORE: [57.5, None, None],
+            SCORE: [5, None, None],
             "Classic Breakout": [False, True, None],
             "Classic Breakout Date": [None, pd.Timestamp("2026-12-21"), None],
             "Signal: Positive ROA": ["pass", None, None],
@@ -126,13 +126,13 @@ class TestResults(WorkbookTest):
         self.assertEqual(self._symbols(query="("), [])  # not treated as a pattern
         self.assertEqual(self._symbols(query=None, sector="Technology"), ["TCS.NS"])
         self.assertEqual(self._symbols(breakouts_only=True), ["HDFCBANK.NS"])
-        self.assertEqual(self._symbols(min_score=50), ["TCS.NS"])
-        self.assertEqual(self._symbols(min_score=60), [])
+        self.assertEqual(self._symbols(min_score=5), ["TCS.NS"])
+        self.assertEqual(self._symbols(min_score=6), [])
 
     def test_rows_are_valid_json_with_sortable_numbers(self):
         rows = results.table_rows(self.df)
         json.dumps(rows, allow_nan=False)
-        self.assertEqual((rows[0]["score"], rows[0]["breakout"]), (57.5, None))
+        self.assertEqual((rows[0]["score"], rows[0]["breakout"]), (5, None))
         self.assertEqual((rows[1]["score"], rows[1]["breakout"]), (None, "2026-12-21"))
         self.assertIsNone(rows[2]["price"])
 
@@ -188,11 +188,11 @@ class TestResults(WorkbookTest):
 
 
 class TestSummaries(unittest.TestCase):
-    def test_score_bands_include_100_and_skip_unscored(self):
-        df = pd.DataFrame({SCORE: [0, 9.9, 10, 57.5, 100, None]})
+    def test_one_bar_per_score_from_0_to_9_skipping_unscored(self):
+        df = pd.DataFrame({SCORE: [0, 4, 4, 7, 9, None]})
         bands, counts = results.score_distribution(df)
-        self.assertEqual((bands[0], bands[-1]), ("0-10", "90-100"))
-        self.assertEqual(dict(zip(bands, counts)), {**{b: 0 for b in bands}, "0-10": 2, "10-20": 1, "50-60": 1, "90-100": 1})
+        self.assertEqual(bands, [str(n) for n in range(10)])
+        self.assertEqual(counts, [1, 0, 0, 0, 2, 0, 0, 1, 0, 1])
 
     def test_sectors_fold_into_other(self):
         sectors = [f"S{i}" for i in range(10) for _ in range(10 - i)] + [None]

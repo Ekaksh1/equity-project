@@ -55,7 +55,7 @@ class TestBreakoutDate(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             xlsx = Path(tmp) / "processed.xlsx"
             safe_write_excel(
-                pd.DataFrame({"symbol": ["UP.NS", "FLAT.NS"], "Piotroski F1 Score": [60.0, 60.0]}), xlsx
+                pd.DataFrame({"symbol": ["UP.NS", "FLAT.NS"], "F-Score": [6, 6]}), xlsx
             )
             with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", xlsx), \
                     patch.object(EquityTicker, "get_historical_data", fake_hist):

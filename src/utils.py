@@ -20,10 +20,6 @@ class FileHandlingError(Exception):
     pass
 
 
-class ValidationError(Exception):
-    pass
-
-
 def ensure_directory(path: Union[str, Path]) -> Path:
     dir_path = Path(path)
     dir_path.mkdir(parents=True, exist_ok=True)
@@ -205,13 +201,6 @@ def sanitize_filename(filename: str) -> str:
     filename = re.sub(r'[<>:"/\\|?*]', "_", filename)
     filename = re.sub(r"[\x00-\x1f\x7f]", "", filename)
     return filename[:100] or "unknown_file"
-
-
-def check_file_size(file_path: Union[str, Path], max_size_mb: float = 50) -> bool:
-    path = Path(file_path)
-    if not path.exists():
-        return False
-    return path.stat().st_size / (1024 * 1024) <= max_size_mb
 
 
 class api_rate_limiter:

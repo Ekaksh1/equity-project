@@ -57,6 +57,7 @@ class TestModels(unittest.TestCase):
             {
                 dates[0]: [1000.0, 100.0, 300.0, 100.0, 1000.0],
                 dates[1]: [1000.0, 200.0, 200.0, 100.0, 1000.0],
+                pd.Timestamp("2023-03-31"): [1000.0, None, None, None, None],  # start of the earlier year
             },
             index=[
                 "Total Assets",
@@ -96,6 +97,7 @@ class TestModels(unittest.TestCase):
             {
                 pd.Timestamp("2025-03-29"): [1000.0, 100.0, 300.0, 100.0, 1000.0],
                 pd.Timestamp("2024-03-30"): [1000.0, 200.0, 200.0, 100.0, 1000.0],
+                pd.Timestamp("2023-03-28"): [1000.0, None, None, None, None],
             },
             index=[
                 "Total Assets",
@@ -121,6 +123,7 @@ class TestModels(unittest.TestCase):
         )
         self.assertEqual(analysis.f_score, 100.0)
         self.assertEqual(analysis.get_traditional_f_score(), 9)
+        self.assertEqual(analysis.standard_score, 9)
 
 
 if __name__ == "__main__":

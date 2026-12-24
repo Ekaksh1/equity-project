@@ -14,7 +14,7 @@ from src.config import DATA_DIR
 from src.models import EquityTicker
 from src.utils import safe_write_excel
 
-SCORE = "Piotroski F1 Score"
+WEIGHTED = "Weighted F-Score"
 
 
 class HistoryTest(unittest.TestCase):
@@ -30,10 +30,10 @@ class HistoryTest(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def write_workbook(self, score=57.5):
+    def write_workbook(self, score=57.5, standard=5):
         safe_write_excel(pd.DataFrame({
             "symbol": ["TCS.NS", "HDFCBANK.NS"], "name": ["TCS", "HDFC Bank"], "current_price": [2500.0, 870.0],
-            SCORE: [score, None], "F-Score Status": ["5 of 9 passed", "Not applicable (bank, insurer or lender)"],
+            "F-Score": [standard, None], WEIGHTED: [score, None], "F-Score Status": ["5 of 9 passed", "Not applicable (bank, insurer or lender)"],
             "Signal: Positive ROA": ["pass", None], "Signal Details": [json.dumps({"Positive ROA": "27.0%"}), None],
             "Classic Breakout": [False, True], "Classic Breakout Date": [None, pd.Timestamp("2026-12-22")],
         }), self.xlsx)
@@ -83,7 +83,7 @@ class TestRecordedRuns(HistoryTest):
         no_prices = patch.object(EquityTicker, "get_historical_data", lambda self, years_ago=1: pd.DataFrame())
         with no_prices:
             pipeline.run_step(2, source="dashboard")
-        self.write_workbook(score=62.5)
+        self.write_workbook(score=62.5, standard=6)
         with no_prices:
             pipeline.run_step(2)
         runs = self.runs()
@@ -92,7 +92,8 @@ class TestRecordedRuns(HistoryTest):
         self.assertEqual(runs["source"].tolist(), ["command line", "dashboard", "workbook"])
         self.assertEqual(runs["status"].tolist(), ["finished"] * 3)
         tcs = database.stock_history("TCS.NS")
-        self.assertEqual(tcs["f_score"].tolist(), [57.5, 57.5, 62.5])
+        self.assertEqual(tcs["f_score"].tolist(), [57.5, 57.5, 62.5])  # weighted, kept for comparison
+        self.assertEqual(tcs["standard_score"].tolist(), [5, 5, 6])
         self.assertEqual(json.loads(tcs["signals"].iloc[-1])["Positive ROA"], "pass")
         self.assertEqual(json.loads(tcs["signal_details"].iloc[-1]), {"Positive ROA": "27.0%"})
         bank = database.stock_history("HDFCBANK.NS").iloc[-1]
@@ -164,3 +165,33 @@ class TestRecordedRuns(HistoryTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestStandardScoreBackfill(unittest.TestCase):
+    """Runs saved before the 0-9 score get it from their saved checks when the database opens."""
+
+    def test_old_rows_get_their_number_of_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "history.db"
+            old = sqlite3.connect(db)
+            old.executescript("""
+                CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                INSERT INTO meta VALUES ('schema_version', '3');
+                CREATE TABLE runs (id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT, kind TEXT NOT NULL,
+                    source TEXT NOT NULL, status TEXT NOT NULL, symbols_file TEXT, settings TEXT, failures TEXT,
+                    summary TEXT, error TEXT);
+                CREATE TABLE run_stocks (run_id INTEGER NOT NULL, symbol TEXT NOT NULL, name TEXT, f_score REAL,
+                    f_score_status TEXT, signals TEXT, breakout INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (run_id, symbol));
+                INSERT INTO runs VALUES (1, '2026-12-22T16:15:00', '2026-12-22T16:20:00', 'Full analysis', 'schedule',
+                    'finished', NULL, NULL, '{}', NULL, NULL);
+            """)
+            checks = json.dumps({"Positive ROA": "pass", "Rising ROA": "pass", "No new shares": "fail",
+                                 "Higher gross margin": "unknown"})
+            old.executemany("INSERT INTO run_stocks (run_id, symbol, f_score, signals) VALUES (1, ?, ?, ?)",
+                            [("TCS.NS", 57.5, checks), ("BANK.NS", None, None), ("ODD.NS", 40.0, None)])
+            old.commit()
+            old.close()
+            stocks = database.run_stocks(1, db_path=db).set_index("symbol")["standard_score"]
+        self.assertEqual(stocks["TCS.NS"], 2)
+        self.assertTrue(pd.isna(stocks["BANK.NS"]))
+        self.assertTrue(pd.isna(stocks["ODD.NS"]))  # a score without its checks cannot be converted

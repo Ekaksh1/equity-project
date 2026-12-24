@@ -7,6 +7,8 @@ from typing import Any, Iterator
 
 from nicegui import ui
 
+from src.config import F1_THRESHOLD
+
 FONT_DIR = Path(__file__).resolve().parent.parent / "static" / "fonts"
 FONT_URL = "/fonts"
 
@@ -107,7 +109,7 @@ table.ledger-table {{ width: 100%; border-collapse: collapse; }}
 .score-bar {{ position: relative; display: inline-block; width: 72px; height: 6px; border-radius: 3px;
   background: {_C["rule"]}; vertical-align: middle; margin-right: 8px; }}
 .score-bar > i {{ position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: {_C["head"]}; opacity: .75; }}
-.score-bar > b {{ position: absolute; left: 30%; top: -3px; bottom: -3px; width: 1px; background: {_C["accent"]}; }}
+.score-bar > b {{ position: absolute; left: {100 * F1_THRESHOLD / 9:.2f}%; top: -3px; bottom: -3px; width: 1px; background: {_C["accent"]}; }}
 
 .chip {{ border: 1px solid {_C["rule"]}; border-radius: 14px; padding: 2px 12px; color: {_C["soft"]};
   cursor: pointer; background: transparent; font: inherit; }}

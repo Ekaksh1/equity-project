@@ -53,4 +53,4 @@ python run.py --mode test
 
 ## Configuration
 
-Settings are defined in `src/config.py` (`F1_THRESHOLD`, `PROCESS_DATA_FILE_PATH`, `MCAP_THRESHOLD_*`, and `get_latest_financial_year()`).
+Settings are defined in `src/config.py` (`F1_THRESHOLD`, `F1_MCAP_THRESHOLD`, `PROCESS_DATA_FILE_PATH` and others). See the README's Configuration section.

@@ -122,16 +122,23 @@ Goal: the app opens on a short list of what changed today and why each stock is 
   telling you when a scheduled run fails, apart from the Pipeline page and the log.
 
 - [ ] **P1.8 Validate settings (S)** `[code]`
-  - A bad `F1_MCAP_THRESHOLD` value crashes at import. Expose the market-cap cutoff, F-Score cutoff,
-    moving-average windows and swing window as CLI options with range checks, then in the UI.
+  - Done 2026-12-23: number settings from the environment (`F1_MCAP_THRESHOLD`,
+    `STATEMENTS_MAX_AGE_DAYS`, `INFO_MAX_AGE_HOURS`) are range-checked. A bad value no longer
+    crashes at start: the default is used, a warning is logged and Settings lists it.
+  - Still to do: expose the market-cap cutoff, F-Score cutoff, moving-average windows and swing
+    window as CLI options with range checks, then in the UI.
 
 ## P2: Does the strategy work?
 
-- [ ] **P2.1 Match the published F-Score definition (M)** `[research]`
+- [x] **P2.1 Match the published F-Score definition (M)** `[research]`
   - The original adds nine equal points for a 0-9 score [1]. This project weights groups 50/30/20,
     so an efficiency point is worth 10 and a profitability point 12.5.
   - Do: show the standard 0-9 score first and keep the weighted one as an option. Check the
     denominators (opening versus closing assets) against Piotroski's 2000 paper before changing them.
+  - Done 2026-12-24: pages show the 0-9 count; ROA and turnover use start-of-year assets, the debt
+    ratio average assets. The weighted score stays in the workbook as `Weighted F-Score`. On the 41
+    saved statements the spread is 1:1, 3:2, 4:5, 5:10, 6:9, 7:8, 8:5. NESTLEIND has no usable checks:
+    Yahoo gives no Net Income or revenue row for its latest year.
 
 - [ ] **P2.2 Add a value filter (M)** `[research]`
   - The Indian results are mostly for value stocks: a 2015 study found high-scoring value stocks beat
@@ -141,9 +148,10 @@ Goal: the app opens on a short list of what changed today and why each stock is 
     found the effect was stronger.
   - Do: add price-to-book. Convert currencies first: INFY reports in USD but trades in INR `[reproduced]`.
 
-- [ ] **P2.3 Review the cutoffs (S)** `[code]`
+- [x] **P2.3 Review the cutoffs (S)** `[code]`
   - A cutoff of 30 is about 3 points out of 9, while a 2009 Indian study defined strong as 7-9.
     Re-check the cutoff after P0.2, P0.4 and P2.1, because all three change the scores.
+  - Done 2026-12-24: Strong is 7-9, Mixed 4-6, Weak 0-3; the breakout scan takes 4 or more.
 
 - [ ] **P2.7 Add a separate score for banks and lenders (L)** `[idea]`
   - They have no quality check today. Candidates: return on assets, capital ratio and bad loans, but
@@ -185,8 +193,10 @@ Goal: the app opens on a short list of what changed today and why each stock is 
 - [x] **P3.2 Explain each score** (2026-12-21): click a stock for its nine signals with the figures behind them.
 - [x] **P3.3 Search, filter and sort** (2026-12-21): symbol or name, sector, breakouts only and minimum
   score. Downloads contain the filtered stocks.
-- [ ] **P3.4 Show failures and data age (S, after P0.3)**: failed symbols and the last update
-  time are shown. Still to do: a "retry failed" button. Page errors on `/dashboard` are now hidden by `except: pass`.
+- [x] **P3.4 Show failures and data age** (2026-12-23): failed symbols and the last update time
+  are shown, and Today's "Could not fetch" list has a "Try these again" button that starts a run.
+  Saved data is reused, so mostly the failed stocks are downloaded. The old `/dashboard` and its
+  `except: pass` are gone with the redesign.
 - [x] **P3.5 Price chart** (2026-12-21): price, SMA20, SMA50, EMA20 (hidden until clicked), volume, swing
   points, support and resistance.
 - [ ] **P3.6 Currency and number display (S)**: replace the hard-coded `₹`, never add different
@@ -222,8 +232,7 @@ Goal: the app opens on a short list of what changed today and why each stock is 
   watched stocks first, with a star, in "What changed". Stored in a `watchlist` table in
   `data/history.db` (schema version 3), which "Clear All Data" does not touch. Watched stocks
   that leave the list stay on the watchlist, marked "Not in the current list".
-- [ ] **P3.10 Small fixes (S)**: replace `HDFC` in the sample list, since it merged into HDFCBANK in
-  2023.
+- [x] **P3.10 Small fixes**: the sample list uses HDFCBANK, not `HDFC`, which merged into it in 2023.
 
 ## P4: Tests and housekeeping
 
@@ -236,9 +245,10 @@ Goal: the app opens on a short list of what changed today and why each stock is 
   `.venv` and pinned in `requirements-dev.txt`. `.github/workflows/ci.yml` runs `ruff check` and
   the tests on Windows after every push. Ruff checks pyflakes, bugbear and import order only;
   type-hint rewrites, `zip(strict=)` and reformatting are left out as style churn.
-- [ ] **P4.5 Remove unused code (S)**: `psutil`, `pytz`, `python-dateutil`, the unused imports in
-  `app.py`, `LATEST_FINANCIAL_YEAR`, `check_file_size`, `ValidationError` and the
-  `MCAP_THRESHOLD_*` settings, unless a task above needs them.
+- [x] **P4.5 Remove unused code** (2026-12-23): `psutil`, `pytz`, `python-dateutil` and the unused
+  imports were already gone (ruff finds no unused names). `LATEST_FINANCIAL_YEAR`,
+  `get_latest_financial_year`, `check_file_size`, `ValidationError` and the `MCAP_THRESHOLD_*`
+  settings are removed, with their tests and doc mentions.
 - [x] **P4.6 Limit log size** (2026-12-23): the log is moved aside at start-up past 2 MB, keeping
   three old ones. Not a size-based handler, because Windows cannot rename a log another process
   has open. Tests now write their log to a throwaway folder.

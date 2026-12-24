@@ -32,7 +32,7 @@ class ScoreChange:
         was, now = _above(self.before), _above(self.after)
         if was == now or now is None:
             return ""
-        return f"now above {F1_THRESHOLD:g}" if now else f"now {F1_THRESHOLD:g} or below"
+        return f"now {F1_THRESHOLD:g} or more" if now else f"now below {F1_THRESHOLD:g}"
 
 
 @dataclass
@@ -52,7 +52,7 @@ class RunChanges:
 
 
 def _above(score: Optional[float]) -> Optional[bool]:
-    return None if score is None else score > F1_THRESHOLD
+    return None if score is None else score >= F1_THRESHOLD
 
 
 def _number(value: Any) -> Optional[float]:
@@ -84,7 +84,7 @@ def compare(latest: pd.DataFrame, previous: pd.DataFrame) -> dict[str, list]:
             out["new_breakouts"].append(_stock(now))
         elif was["breakout"] and not now["breakout"]:
             out["ended_breakouts"].append(_stock(now))
-        before, after = _number(was["f_score"]), _number(now["f_score"])
+        before, after = _number(was["standard_score"]), _number(now["standard_score"])
         if before == after or (before is not None and after is not None and math.isclose(before, after)):
             continue
         old_signals, new_signals = _signals(was["signals"]), _signals(now["signals"])

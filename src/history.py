@@ -12,13 +12,14 @@ from src import database
 from src.config import (
     F1_MCAP_THRESHOLD,
     F1_THRESHOLD,
+    F_SCORE_COLUMN,
     F_SCORE_DETAILS_COLUMN,
     F_SCORE_MIN_KNOWN_SIGNALS,
     F_SCORE_SIGNAL_COLUMN_TEMPLATE,
     F_SCORE_STATUS_COLUMN,
     INFO_MAX_AGE_HOURS,
-    PIOTROSKI_F1_SCORE_COLUMN,
     PROCESS_DATA_FILE_PATH,
+    WEIGHTED_SCORE_COLUMN,
     get_logger,
 )
 from src.models import SIGNALS
@@ -54,7 +55,8 @@ def snapshot() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
             "price": r["current_price"], "market_cap": r["market_capitalization"], "pe_ratio": r["pe_ratio"],
             "dividend_yield": r["dividend_yield"], "beta": r["beta"],
             "info_updated_at": pd.to_datetime(r["updated_at"], errors="coerce"),
-            "f_score": r[PIOTROSKI_F1_SCORE_COLUMN], "f_score_status": r[F_SCORE_STATUS_COLUMN],
+            "f_score": r.get(WEIGHTED_SCORE_COLUMN), "standard_score": r[F_SCORE_COLUMN],
+            "f_score_status": r[F_SCORE_STATUS_COLUMN],
             # Only stocks that were scored have signals; banks and failed downloads have none.
             "signals": json.dumps(signals) if {"pass", "fail"} & set(signals.values()) else None,
             "signal_details": details if isinstance(details, str) else None,

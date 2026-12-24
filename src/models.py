@@ -8,7 +8,16 @@ import pandas as pd
 import yfinance as yf
 from yfinance.exceptions import YFRateLimitError
 
-from src.config import F_SCORE_MIN_KNOWN_SIGNALS, FILE_DIR, STATEMENTS_MAX_AGE_DAYS, get_logger
+from src.config import (
+    F_SCORE_COLUMN,
+    F_SCORE_MIN_KNOWN_SIGNALS,
+    F_SCORE_SIGNAL_COLUMN_TEMPLATE,
+    FILE_DIR,
+    LEGACY_SCORE_COLUMN,
+    STATEMENTS_MAX_AGE_DAYS,
+    WEIGHTED_SCORE_COLUMN,
+    get_logger,
+)
 from src.utils import api_rate_limiter, validate_stock_symbol, yahoo_symbol
 
 logger = get_logger(__name__)
@@ -173,6 +182,23 @@ def _billions(value: Optional[float]) -> Optional[float]:
     return None if value is None else value / 1e9
 
 
+def with_standard_scores(df: pd.DataFrame) -> pd.DataFrame:
+    """Bring a results table up to date: the old score column becomes the weighted score, and
+    a stock scored before the 0-9 score existed gets its number of passed checks."""
+    if LEGACY_SCORE_COLUMN in df.columns and WEIGHTED_SCORE_COLUMN not in df.columns:
+        df = df.rename(columns={LEGACY_SCORE_COLUMN: WEIGHTED_SCORE_COLUMN})
+    if F_SCORE_COLUMN not in df.columns:
+        df[F_SCORE_COLUMN] = float("nan")
+    df[F_SCORE_COLUMN] = pd.to_numeric(df[F_SCORE_COLUMN], errors="coerce")
+    columns = [F_SCORE_SIGNAL_COLUMN_TEMPLATE.format(signal=name) for name in SIGNALS]
+    if WEIGHTED_SCORE_COLUMN in df.columns and all(col in df.columns for col in columns):
+        checks = df[columns].astype(str).apply(lambda col: col.str.strip().str.lower())
+        known = checks.isin(["pass", "fail"]).any(axis=1)
+        missing = df[F_SCORE_COLUMN].isna() & pd.to_numeric(df[WEIGHTED_SCORE_COLUMN], errors="coerce").notna() & known
+        df.loc[missing, F_SCORE_COLUMN] = checks[missing].eq("pass").sum(axis=1)
+    return df
+
+
 def f_score_applies(sector: Any, industry: Any) -> bool:
     """Return False for banks, insurers and lenders, which the F-Score does not suit."""
     if isinstance(industry, str) and industry.strip():
@@ -306,7 +332,8 @@ class FundamentalAnalysis:
         self.symbol = symbol
         self.financial_data = financial_data
         self.score_breakdown: dict[str, float] = {}
-        self.f_score: Optional[float] = None
+        self.f_score: Optional[float] = None  # weighted, 0-100: kept in the data for comparison
+        self.standard_score: Optional[int] = None  # checks passed, 0-9 (Piotroski 2000)
         self.signals: dict[str, Optional[bool]] = dict.fromkeys(SIGNALS)  # None = unknown
         self.details: dict[str, str] = {}  # the figures behind each known signal
         self.status: str = "Could not score: no financial data"
@@ -370,6 +397,7 @@ class FundamentalAnalysis:
 
         known_weight = sum(SIGNALS[name][1] for name in known)
         self.f_score = round(100 * sum(SIGNALS[name][1] for name in passed) / known_weight, 2)
+        self.standard_score = len(passed)
         self.score_breakdown["weighted_total"] = self.f_score
         unknown = len(SIGNALS) - len(known)
         self.status = f"{len(passed)} of {len(known)} passed" + (f", {unknown} unknown" if unknown else "")
@@ -401,6 +429,25 @@ class FundamentalAnalysis:
         if 0 <= position < df.columns.size:
             return df.columns[position]
         return None
+
+    @staticmethod
+    def _year_before(df: pd.DataFrame, column: Any) -> Any:
+        """The column for the year-end before ``column``, or None when the table has none."""
+        if df is None or df.empty or column is None:
+            return None
+        try:
+            end = pd.to_datetime(column)
+        except Exception:
+            return None
+        earlier = []
+        for col in df.columns:
+            try:
+                when = pd.to_datetime(col)
+            except Exception:
+                continue
+            if 300 <= (end - when).days <= 430:
+                earlier.append((when, col))
+        return max(earlier, key=lambda pair: pair[0])[1] if earlier else None
 
     @staticmethod
     def _find_row(df: pd.DataFrame, names: tuple[str, ...], columns: list[Any]) -> Optional[str]:
@@ -444,9 +491,18 @@ class FundamentalAnalysis:
 
         net_income = self._one_year(fin, "Net Income", fin_cols[0])
         cash = self._one_year(cf, "Operating Cash Flow", cf_col)
-        roa = ratio(net_income, self._one_year(bs, "Total Assets", bs_cols[0]))
 
+        # Piotroski (2000) divides profit and sales by total assets at the start of the year
+        # (the year-end before), and debt by the year's average assets. Assets three year-ends
+        # back give last year's ratios; without that year those checks are unknown.
         assets, assets_prev = self._two_years(bs, ("Total Assets",), bs_cols)
+        third = self._year_before(bs, bs_cols[1])
+        assets_third = self._one_year(bs, "Total Assets", third) if assets_prev is not None else None
+        start, start_prev = assets_prev, assets_third
+        average = None if assets is None or assets_prev is None else (assets + assets_prev) / 2
+        average_prev = None if assets_prev is None or assets_third is None else (assets_prev + assets_third) / 2
+        roa = ratio(net_income, self._one_year(bs, "Total Assets", bs_cols[1]) if bs_cols[1] is not None else None)
+
         income, income_prev = self._two_years(fin, ("Net Income",), fin_cols)
         debt, debt_prev = self._two_years(bs, LONG_TERM_DEBT_ROWS, bs_cols)
         current, current_prev = self._two_years(bs, ("Current Assets",), bs_cols)
@@ -462,10 +518,10 @@ class FundamentalAnalysis:
         # Reported zero debt in both years cannot fall further, so it counts as a pass.
         debt_free = debt == 0 and debt_prev == 0
 
-        roa_now, roa_prev = ratio(income, assets), ratio(income_prev, assets_prev)
-        debt_now, debt_before = ratio(debt, assets), ratio(debt_prev, assets_prev)
+        roa_now, roa_prev = ratio(income, start), ratio(income_prev, start_prev)
+        debt_now, debt_before = ratio(debt, average), ratio(debt_prev, average_prev)
         liquid, liquid_prev = ratio(current, dues), ratio(current_prev, dues_prev)
-        turnover, turnover_prev = ratio(revenue, assets), ratio(revenue_prev, assets_prev)
+        turnover, turnover_prev = ratio(revenue, start), ratio(revenue_prev, start_prev)
 
         signals = {
             "Positive ROA": above(roa, 0),

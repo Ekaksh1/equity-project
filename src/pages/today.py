@@ -80,6 +80,16 @@ def today_page() -> None:
                 _track_record(data["signals"])
 
 
+def _start_run() -> None:
+    """Start a full analysis of the chosen list, as Run now does."""
+    csv = get_current_csv_file()
+    if csv is None:
+        ui.notify("Pick a stock list on the Settings page first.", color="negative")
+        return
+    if not runner.start(None, csv):
+        ui.notify("An analysis is already running.", color="warning")
+
+
 def _run_line(data: dict[str, Any]) -> None:
     schedule = data["schedule"]
     list_name = data["list"].title if data["list"] else ""
@@ -92,12 +102,7 @@ def _run_line(data: dict[str, Any]) -> None:
     seen = {"busy": False}
 
     def start() -> None:
-        csv = get_current_csv_file()
-        if csv is None:
-            ui.notify("Pick a stock list on the Settings page first.", color="negative")
-            return
-        if not runner.start(None, csv):
-            ui.notify("An analysis is already running.", color="warning")
+        _start_run()
         refresh()
 
     def refresh() -> None:
@@ -180,6 +185,10 @@ def _since_last_run(data: dict[str, Any], watched: set[str]) -> None:
                 with ui.expansion(f"Could not fetch {len(found.not_fetched)} in the latest run").classes("w-full"):
                     for symbol, reason in found.not_fetched.items():
                         ui.label(f"{symbol}: {reason}").classes("soft")
+                    with ui.row().classes("items-center gap-3 flex-wrap"):
+                        button("Try these again", on_click=_start_run)
+                        ui.label("Runs the analysis again. Saved data is reused, so mostly these stocks "
+                                 "are downloaded.").classes("ledger-note")
 
 
 def _score_table(items: list, watched: set[str]) -> None:

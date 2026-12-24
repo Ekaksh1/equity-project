@@ -10,14 +10,22 @@ from typing import Any, Optional
 import pandas as pd
 
 from src.changes import RunChanges
-from src.config import F_SCORE_NOT_APPLICABLE, F_SCORE_STATUS_COLUMN, PIOTROSKI_F1_SCORE_COLUMN
+from src.config import F_SCORE_COLUMN, F_SCORE_NOT_APPLICABLE, F_SCORE_STATUS_COLUMN
 from src.models import SIGNALS
 from src.results import day_change, signal_rows
 from src.runner import RunState
 
-STRONG, WEAK = 70, 30  # verdict bands: 70 and up strong, under 30 weak
-CHIPS = ("all", "breakouts", "score70", "watching")
-CHIP_LABELS = {"all": "All", "breakouts": "Breakouts", "score70": "F-Score 70+", "watching": "Watching"}
+STRONG, WEAK = 7, 4  # verdict bands on the 0-9 F-Score: 7-9 strong, 4-6 mixed, 0-3 weak
+CHIPS = ("all", "breakouts", "strong", "watching")
+MAX_SCORE = 9
+
+
+def score_bar_percent(score: float) -> float:
+    """How full a score bar is drawn: the score's share of 9, from 0 to 100."""
+    return round(max(0.0, min(100.0, 100 * float(score) / MAX_SCORE)), 2)
+
+
+CHIP_LABELS = {"all": "All", "breakouts": "Breakouts", "strong": "F-Score 7+", "watching": "Watching"}
 MINUS = "\u2212"
 _DAY_FIRST = re.compile(r"^\d{1,2}[-/.]\d{1,2}[-/.]\d{4}")
 
@@ -45,7 +53,7 @@ def signed_pct(percent: Optional[float]) -> str:
 
 
 def _score(stock: pd.Series) -> Optional[float]:
-    value = stock.get(PIOTROSKI_F1_SCORE_COLUMN)
+    value = stock.get(F_SCORE_COLUMN)
     return None if _missing(value) else float(value)
 
 
@@ -76,7 +84,7 @@ def verdict(stock: pd.Series) -> str:
     if rows:
         checks = f"{passes} of {len(SIGNALS)} checks pass" + (f", {unknown} not known" if unknown else "")
     else:  # an older or imported workbook: the score without the nine results behind it
-        checks = f"F-Score {score:g}; the checks were not saved"
+        checks = f"F-Score {score:g} of 9; the checks were not saved"
     flag = stock.get("breakout")
     if not _missing(flag) and bool(flag):
         date = short_date(stock.get("Classic Breakout Date"))
@@ -101,8 +109,8 @@ def chip_filter(df: pd.DataFrame, chip: str, watched: set[str]) -> pd.DataFrame:
         return df
     if chip == "breakouts":
         return df[df["breakout"].eq(True)]
-    if chip == "score70":
-        return df[pd.to_numeric(df[PIOTROSKI_F1_SCORE_COLUMN], errors="coerce") >= STRONG]
+    if chip == "strong":
+        return df[pd.to_numeric(df[F_SCORE_COLUMN], errors="coerce") >= STRONG]
     return df[df["symbol"].isin(watched)]
 
 
@@ -111,7 +119,7 @@ def chip_counts(df: pd.DataFrame, watched: set[str]) -> dict[str, int]:
 
 
 def _row_basics(r: Any) -> dict[str, Any]:
-    score, price = r.get(PIOTROSKI_F1_SCORE_COLUMN), r.get("current_price")
+    score, price = r.get(F_SCORE_COLUMN), r.get("current_price")
     change = day_change(price, r.get("previous_close"))
     return {
         "name": "" if _missing(r.get("name")) else str(r.get("name")),

@@ -49,7 +49,8 @@ class TestRevenueRow(unittest.TestCase):
         financials = pd.DataFrame({"2026": {}, "2025": {}}, dtype=float)
         for row, values in {**revenue_rows, "Cost Of Revenue": [50.0, 60.0]}.items():
             financials.loc[row] = values
-        balance = pd.DataFrame({"2026": {"Total Assets": 100.0}, "2025": {"Total Assets": 100.0}})
+        balance = pd.DataFrame({"2026": {"Total Assets": 100.0}, "2025": {"Total Assets": 100.0},
+                                "2024": {"Total Assets": 100.0}})  # turnover divides by start-of-year assets
         data = {"financials": financials, "balance_sheet": balance, "cash_flow": pd.DataFrame()}
         return FundamentalAnalysis("TEST.NS", data).score_breakdown["efficiency"]
 

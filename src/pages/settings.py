@@ -14,6 +14,7 @@ from src.config import (
     FILE_DIR,
     LOG_FILE_PATH,
     PROCESS_DATA_FILE_PATH,
+    SETTING_PROBLEMS,
     get_current_csv_file,
     get_logger,
     set_uploaded_file_path,
@@ -59,6 +60,8 @@ def last_scheduled_text(info: dict[str, Any]) -> str:
 def settings_page() -> None:
     with theme.page("settings"):
         ui.html("<h2 style='margin-top:18px'>Settings</h2>", sanitize=False)
+        if SETTING_PROBLEMS:
+            _setting("Ignored settings", _ignored_settings)
         current_label = _setting("Stock list", _stock_list)
         _setting("Daily run", _daily_run)
         _setting("Yahoo data check", _data_check)
@@ -73,6 +76,12 @@ def _setting(title: str, draw) -> Any:
         ui.html(f"<h3>{title}</h3>", sanitize=True)
         with ui.column().classes("gap-2").style("min-width: 0"):
             return draw()
+
+
+def _ignored_settings() -> None:
+    for problem in SETTING_PROBLEMS:
+        ui.label(problem)
+    ui.label("Fix the value where it is set (an environment variable), then restart the app.").classes("ledger-note")
 
 
 # ----- stock list -----
@@ -361,8 +370,9 @@ def _download_data() -> None:
         ui.notify("No results yet", color="negative")
         return
     try:
+        from src.models import with_standard_scores
         from src.pages.stocks import _download
-        _download(safe_read_excel(PROCESS_DATA_FILE_PATH), "csv")
+        _download(with_standard_scores(safe_read_excel(PROCESS_DATA_FILE_PATH)), "csv")
     except Exception as e:
         ui.notify(f"Download error: {e}", color="negative")
 

@@ -9,11 +9,11 @@ import pandas as pd
 from src import views
 from src.changes import RunChanges, Stock
 from src.config import (
+    F_SCORE_COLUMN,
     F_SCORE_DETAILS_COLUMN,
     F_SCORE_NOT_APPLICABLE,
     F_SCORE_SIGNAL_COLUMN_TEMPLATE,
     F_SCORE_STATUS_COLUMN,
-    PIOTROSKI_F1_SCORE_COLUMN,
 )
 from src.models import SIGNALS
 from src.runner import RunState
@@ -23,7 +23,7 @@ NAMES = list(SIGNALS)
 
 def stock(score=None, passes=0, unknown=0, breakout=False, date=None, status="Scored", symbol="TCS.NS"):
     """A results row with ``passes`` passing checks, ``unknown`` unknown ones, the rest failing."""
-    row = {"symbol": symbol, "name": "Tata Consultancy", PIOTROSKI_F1_SCORE_COLUMN: score,
+    row = {"symbol": symbol, "name": "Tata Consultancy", F_SCORE_COLUMN: score,
            F_SCORE_STATUS_COLUMN: status, "breakout": breakout,
            "Classic Breakout Date": pd.Timestamp(date) if date else None,
            F_SCORE_DETAILS_COLUMN: json.dumps({name: f"figure {i}" for i, name in enumerate(NAMES)})}
@@ -36,20 +36,22 @@ def stock(score=None, passes=0, unknown=0, breakout=False, date=None, status="Sc
 
 class VerdictTests(unittest.TestCase):
     def test_strong(self):
-        self.assertEqual(views.verdict(stock(score=80, passes=7)), "Strong finances: 7 of 9 checks pass. No breakout.")
+        self.assertEqual(views.verdict(stock(score=7, passes=7)), "Strong finances: 7 of 9 checks pass. No breakout.")
 
     def test_mixed_with_unknown_and_dated_breakout(self):
-        self.assertEqual(views.verdict(stock(score=57.5, passes=5, unknown=1, breakout=True, date="2026-12-22")),
+        self.assertEqual(views.verdict(stock(score=5, passes=5, unknown=1, breakout=True, date="2026-12-22")),
                          "Mixed finances: 5 of 9 checks pass, 1 not known. Breakout on 22 Dec.")
 
     def test_weak_with_undated_breakout(self):
-        self.assertEqual(views.verdict(stock(score=20, passes=2, breakout=True)),
+        self.assertEqual(views.verdict(stock(score=2, passes=2, breakout=True)),
                          "Weak finances: 2 of 9 checks pass. Breakout.")
 
     def test_boundaries(self):
-        self.assertTrue(views.verdict(stock(score=70, passes=6)).startswith("Strong finances"))
-        self.assertTrue(views.verdict(stock(score=30, passes=3)).startswith("Mixed finances"))
-        self.assertTrue(views.verdict(stock(score=29.9, passes=3)).startswith("Weak finances"))
+        # Strong 7-9, Mixed 4-6, Weak 0-3 (F-Score out of 9).
+        self.assertTrue(views.verdict(stock(score=7, passes=7)).startswith("Strong finances"))
+        self.assertTrue(views.verdict(stock(score=6, passes=6)).startswith("Mixed finances"))
+        self.assertTrue(views.verdict(stock(score=4, passes=4)).startswith("Mixed finances"))
+        self.assertTrue(views.verdict(stock(score=3, passes=3)).startswith("Weak finances"))
 
     def test_bank(self):
         self.assertEqual(views.verdict(stock(status=F_SCORE_NOT_APPLICABLE)), "Bank, insurer or lender: F-Score not used.")
@@ -59,15 +61,15 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(views.verdict(stock(status=None)), "Not scored yet.")
 
     def test_table_label(self):
-        self.assertIsNone(views.table_label(stock(score=80, passes=7)))
+        self.assertIsNone(views.table_label(stock(score=7, passes=7)))
         self.assertEqual(views.table_label(stock(status=F_SCORE_NOT_APPLICABLE)), "Not scored (bank, insurer or lender)")
         self.assertEqual(views.table_label(stock(status="Not enough data")), "Not scored")
 
 
 class UnsavedChecksTests(unittest.TestCase):
     def test_score_without_saved_checks_is_never_0_of_9(self):
-        row = stock(score=64).drop([F_SCORE_SIGNAL_COLUMN_TEMPLATE.format(signal=n) for n in NAMES])
-        self.assertEqual(views.verdict(row), "Mixed finances: F-Score 64; the checks were not saved. No breakout.")
+        row = stock(score=6).drop([F_SCORE_SIGNAL_COLUMN_TEMPLATE.format(signal=n) for n in NAMES])
+        self.assertEqual(views.verdict(row), "Mixed finances: F-Score 6 of 9; the checks were not saved. No breakout.")
 
 
 class CheckTests(unittest.TestCase):
@@ -99,7 +101,7 @@ def frame():
     return pd.DataFrame({
         "symbol": ["A.NS", "B.NS", "C.NS", "D.NS"],
         "name": ["Alpha", "Beta", "Gamma", "Delta"],
-        PIOTROSKI_F1_SCORE_COLUMN: [80.0, 70.0, 40.0, None],
+        F_SCORE_COLUMN: [8, 7, 4, None],
         "breakout": [True, False, True, False],
         "Classic Breakout Date": [pd.Timestamp("2026-12-22"), None, None, None],
         "current_price": [100.0, 200.0, 300.0, None],
@@ -112,12 +114,13 @@ class ChipTests(unittest.TestCase):
         df = frame()
         self.assertEqual(views.chip_filter(df, "all", set())["symbol"].tolist(), ["A.NS", "B.NS", "C.NS", "D.NS"])
         self.assertEqual(views.chip_filter(df, "breakouts", set())["symbol"].tolist(), ["A.NS", "C.NS"])
-        self.assertEqual(views.chip_filter(df, "score70", set())["symbol"].tolist(), ["A.NS", "B.NS"])
+        self.assertEqual(views.chip_filter(df, "strong", set())["symbol"].tolist(), ["A.NS", "B.NS"])
+        self.assertEqual(views.CHIP_LABELS["strong"], "F-Score 7+")
         self.assertEqual(views.chip_filter(df, "watching", {"C.NS", "Z.NS"})["symbol"].tolist(), ["C.NS"])
 
     def test_counts(self):
         self.assertEqual(views.chip_counts(frame(), {"C.NS", "Z.NS"}),
-                         {"all": 4, "breakouts": 2, "score70": 2, "watching": 1})
+                         {"all": 4, "breakouts": 2, "strong": 2, "watching": 1})
 
     def test_unknown_chip_shows_all(self):
         self.assertEqual(len(views.chip_filter(frame(), "nonsense", set())), 4)
@@ -222,22 +225,22 @@ class ChangeSummaryTests(unittest.TestCase):
         from src.changes import ScoreChange
         found = RunChanges(
             latest={}, previous={}, new_breakouts=[Stock("A.NS", "Alpha")],
-            score_changes=[ScoreChange("B.NS", "Beta", 50.0, 45.0, "Scored"), ScoreChange("C.NS", "Infosys", 72.5, 80.0, "Scored")],
+            score_changes=[ScoreChange("B.NS", "Beta", 5, 4, "Scored"), ScoreChange("C.NS", "Infosys", 6, 8, "Scored")],
             added=[Stock(f"N{i}.NS", "") for i in range(45)],
         )
         self.assertEqual(views.change_summary(found, set()),
-                         "1 new breakout. Infosys rose from 72.5 to 80, and 1 more F-Score changed. 45 stocks added.")
+                         "1 new breakout. Infosys rose from 6 to 8, and 1 more F-Score changed. 45 stocks added.")
 
     def test_watched_score_change_named_first(self):
         from src.changes import ScoreChange
         found = RunChanges(latest={}, previous={}, score_changes=[
-            ScoreChange("C.NS", "Infosys", 72.5, 80.0, "Scored"), ScoreChange("B.NS", "Beta", 50.0, 45.0, "Scored")])
-        self.assertEqual(views.change_summary(found, {"B.NS"}), "Beta fell from 50 to 45, and 1 more F-Score changed.")
+            ScoreChange("C.NS", "Infosys", 6, 8, "Scored"), ScoreChange("B.NS", "Beta", 5, 4, "Scored")])
+        self.assertEqual(views.change_summary(found, {"B.NS"}), "Beta fell from 5 to 4, and 1 more F-Score changed.")
 
     def test_removed_ended_and_lost_score(self):
         from src.changes import ScoreChange
         found = RunChanges(latest={}, previous={}, ended_breakouts=[Stock("A.NS", "A"), Stock("B.NS", "B")],
-                           removed=[Stock("R.NS", "")], score_changes=[ScoreChange("C.NS", "Gamma", 60.0, None, "No data")])
+                           removed=[Stock("R.NS", "")], score_changes=[ScoreChange("C.NS", "Gamma", 6, None, "No data")])
         self.assertEqual(views.change_summary(found, set()),
                          "2 breakouts ended. Gamma lost its F-Score. 1 stock removed.")
 
@@ -275,3 +278,15 @@ class LaterSectionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScoreBarTests(unittest.TestCase):
+    def test_width_is_the_share_of_nine(self):
+        self.assertEqual(views.score_bar_percent(9), 100.0)
+        self.assertEqual(views.score_bar_percent(4.5), 50.0)
+        self.assertEqual(views.score_bar_percent(-1), 0.0)
+        self.assertEqual(views.score_bar_percent(12), 100.0)
+
+    def test_the_scan_cutoff_mark_sits_at_four_of_nine(self):
+        from src import theme
+        self.assertIn(f"left: {views.score_bar_percent(4):.2f}%", theme.CSS)

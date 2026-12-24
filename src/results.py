@@ -6,16 +6,18 @@ from typing import Any, Optional
 import pandas as pd
 
 from src.config import (
+    F_SCORE_COLUMN,
     F_SCORE_DETAILS_COLUMN,
     F_SCORE_SIGNAL_COLUMN_TEMPLATE,
     F_SCORE_STATUS_COLUMN,
-    PIOTROSKI_F1_SCORE_COLUMN,
     PROCESS_DATA_FILE_PATH,
+    WEIGHTED_SCORE_COLUMN,
 )
-from src.models import SIGNALS
+from src.models import SIGNALS, with_standard_scores
 
 NUMBER_COLUMNS = [
-    "current_price", "previous_close", "market_capitalization", "pe_ratio", "dividend_yield", "beta", PIOTROSKI_F1_SCORE_COLUMN,
+    "current_price", "previous_close", "market_capitalization", "pe_ratio", "dividend_yield", "beta", F_SCORE_COLUMN,
+    WEIGHTED_SCORE_COLUMN,
 ]
 TEXT_COLUMNS = ["symbol", "name", "sector", "industry", F_SCORE_STATUS_COLUMN]
 SWING_SHEET = "Swings_5"
@@ -30,7 +32,7 @@ SURFACE = "#2A2A2C"
 def load_results() -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return (stocks, swing levels). Stocks gain ``support`` and ``resistance`` columns."""
     with pd.ExcelFile(PROCESS_DATA_FILE_PATH) as book:
-        df = pd.read_excel(book, sheet_name=0)
+        df = with_standard_scores(pd.read_excel(book, sheet_name=0))
         swings = pd.read_excel(book, sheet_name=SWING_SHEET) if SWING_SHEET in book.sheet_names else pd.DataFrame()
     swings = swings.reindex(columns=["symbol", "Date", "Swing Type", "Swing Price"])
     for col in NUMBER_COLUMNS:
@@ -65,7 +67,7 @@ def filter_results(
     if breakouts_only:
         keep &= df["breakout"]
     if min_score:
-        keep &= df[PIOTROSKI_F1_SCORE_COLUMN] >= min_score
+        keep &= df[F_SCORE_COLUMN] >= min_score
     return df[keep]
 
 
@@ -77,7 +79,7 @@ def watchlist_rows(watchlist: pd.DataFrame, results: Optional[pd.DataFrame]) -> 
         symbol = item["symbol"]
         listed = symbol in latest.index
         r = latest.loc[symbol] if listed else {}
-        score = r.get(PIOTROSKI_F1_SCORE_COLUMN) if listed else None
+        score = r.get(F_SCORE_COLUMN) if listed else None
         price = r.get("current_price") if listed else None
         rows.append({
             "symbol": symbol,
@@ -129,7 +131,7 @@ def table_rows(df: pd.DataFrame, watched: Optional[set[str]] = None) -> list[dic
             "sector": r["sector"] if pd.notna(r["sector"]) else "",
             "price": number(r["current_price"]),
             "day": None if change is None else round(change * 100, 2),
-            "score": number(r[PIOTROSKI_F1_SCORE_COLUMN], 1),
+            "score": number(r[F_SCORE_COLUMN], 1),
             "status": r[F_SCORE_STATUS_COLUMN] if pd.notna(r[F_SCORE_STATUS_COLUMN]) else "Not scored yet",
             "breakout": ("Yes" if pd.isna(date) else f"{date:%Y-%m-%d}") if r["breakout"] else None,
             "breakout_date": None if not r["breakout"] or pd.isna(date) else f"{date:%Y-%m-%d}",
@@ -232,16 +234,14 @@ def chart_options(hist: pd.DataFrame, swings: pd.DataFrame, support: float, resi
 
 # ==================== Dashboard summaries ====================
 
-SCORE_BINS = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100.01]
 MAX_SECTORS = 8
 
 
 def score_distribution(df: pd.DataFrame) -> tuple[list[str], list[int]]:
-    """Count scored stocks in bands of 10 points. The top band includes 100."""
-    scores = pd.to_numeric(df[PIOTROSKI_F1_SCORE_COLUMN], errors="coerce").dropna()
-    labels = [f"{low}-{min(high, 100):g}" for low, high in zip(SCORE_BINS, SCORE_BINS[1:])]
-    counts = pd.cut(scores, SCORE_BINS, right=False, labels=labels).value_counts().reindex(labels, fill_value=0)
-    return labels, [int(n) for n in counts]
+    """Count scored stocks at each F-Score, 0 to 9."""
+    scores = pd.to_numeric(df[F_SCORE_COLUMN], errors="coerce").dropna().round().astype(int)
+    counts = scores.value_counts().reindex(range(10), fill_value=0)
+    return [str(n) for n in range(10)], [int(n) for n in counts]
 
 
 def sector_counts(df: pd.DataFrame) -> tuple[list[str], list[int]]:

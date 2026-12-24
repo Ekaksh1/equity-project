@@ -14,14 +14,16 @@ from src.config import (
     BREAKOUT_TYPE_COLUMN_TEMPLATE,
     F1_MCAP_THRESHOLD,
     F1_THRESHOLD,
+    F_SCORE_COLUMN,
     F_SCORE_DETAILS_COLUMN,
     F_SCORE_NOT_APPLICABLE,
     F_SCORE_SIGNAL_COLUMN_TEMPLATE,
     F_SCORE_STATUS_COLUMN,
     INFO_MAX_AGE_HOURS,
-    PIOTROSKI_F1_SCORE_COLUMN,
+    LEGACY_SCORE_COLUMN,
     PIOTROSKI_F1_SCORE_DATE_COLUMN,
     PROCESS_DATA_FILE_PATH,
+    WEIGHTED_SCORE_COLUMN,
     get_current_csv_file,
     get_logger,
     set_uploaded_file_path,
@@ -33,6 +35,7 @@ from src.models import (
     YahooRateLimited,
     f_score_applies,
     prefetch_prices,
+    with_standard_scores,
 )
 from src.utils import (
     normalize_stock_symbol,
@@ -257,11 +260,12 @@ def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
         mcap_threshold = F1_MCAP_THRESHOLD
     if not PROCESS_DATA_FILE_PATH.exists():
         raise FileNotFoundError("No processed data file. Run gather_equity_info first.")
-    df = safe_read_excel(PROCESS_DATA_FILE_PATH)
+    df = with_standard_scores(safe_read_excel(PROCESS_DATA_FILE_PATH))
     df["market_capitalization"] = pd.to_numeric(df.get("market_capitalization", pd.Series(dtype=float)), errors="coerce")
 
     signal_cols = {name: F_SCORE_SIGNAL_COLUMN_TEMPLATE.format(signal=name) for name in SIGNALS}
-    score_cols = [PIOTROSKI_F1_SCORE_COLUMN, PIOTROSKI_F1_SCORE_DATE_COLUMN, *signal_cols.values(), F_SCORE_DETAILS_COLUMN]
+    score_cols = [F_SCORE_COLUMN, WEIGHTED_SCORE_COLUMN, PIOTROSKI_F1_SCORE_DATE_COLUMN, *signal_cols.values(),
+                  F_SCORE_DETAILS_COLUMN]
     for col in [*score_cols, F_SCORE_STATUS_COLUMN]:
         df[col] = df[col].astype(object) if col in df.columns else pd.Series(None, index=df.index, dtype=object)
 
@@ -274,7 +278,8 @@ def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
             df.loc[idx, signal_cols[name]] = {True: "pass", False: "fail", None: "unknown"}[result]
         df.loc[idx, F_SCORE_DETAILS_COLUMN] = json.dumps(analysis.details)
         if analysis.f_score is not None:
-            df.loc[idx, PIOTROSKI_F1_SCORE_COLUMN] = analysis.f_score
+            df.loc[idx, F_SCORE_COLUMN] = analysis.standard_score
+            df.loc[idx, WEIGHTED_SCORE_COLUMN] = analysis.f_score
             df.loc[idx, PIOTROSKI_F1_SCORE_DATE_COLUMN] = pd.Timestamp.now()
 
     scored = 0
@@ -295,7 +300,7 @@ def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
                 raise
             except Exception as e:
                 logger.error(f"Error calculating F1 for {symbol}: {e}")
-                if pd.notna(row[PIOTROSKI_F1_SCORE_COLUMN]):
+                if pd.notna(row[F_SCORE_COLUMN]):
                     df.loc[idx, F_SCORE_STATUS_COLUMN] = f"Update failed, showing the last score: {e}"
                 else:
                     set_result(idx, f"Could not score: {e}")
@@ -342,14 +347,14 @@ def scan_breakouts(lower_window: int = 20, upper_window: int = 50, breakout_type
     if not PROCESS_DATA_FILE_PATH.exists():
         raise FileNotFoundError("No processed data file. Run gather_equity_info first.")
     df = safe_read_excel(PROCESS_DATA_FILE_PATH)
-    if PIOTROSKI_F1_SCORE_COLUMN not in df.columns:
+    if not {F_SCORE_COLUMN, WEIGHTED_SCORE_COLUMN, LEGACY_SCORE_COLUMN} & set(df.columns):
         raise ValueError("F1 scores not calculated. Run calculate_f1_scores first.")
-    df[PIOTROSKI_F1_SCORE_COLUMN] = pd.to_numeric(df[PIOTROSKI_F1_SCORE_COLUMN], errors="coerce")
+    df = with_standard_scores(df)
     # Banks, insurers and lenders have no F-Score to filter on, so scan them on price alone.
     unfiltered = df.get(F_SCORE_STATUS_COLUMN, pd.Series(index=df.index, dtype=object)) == F_SCORE_NOT_APPLICABLE
-    eligible = df[(df[PIOTROSKI_F1_SCORE_COLUMN] > F1_THRESHOLD) | unfiltered]
+    eligible = df[(df[F_SCORE_COLUMN] >= F1_THRESHOLD) | unfiltered]
     if eligible.empty:
-        logger.warning("No symbols with F1 score above threshold")
+        logger.warning(f"No stocks with an F-Score of {F1_THRESHOLD:g} or more")
 
     breakout_col = BREAKOUT_TYPE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
     breakout_date_col = BREAKOUT_DATE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)

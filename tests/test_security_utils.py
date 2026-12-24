@@ -8,7 +8,6 @@ import pandas as pd
 
 from src.config import PROJECT_ROOT
 from src.utils import (
-    check_file_size,
     normalize_stock_symbol,
     safe_append_to_excel,
     safe_read_excel,
@@ -40,18 +39,6 @@ class TestUtils(unittest.TestCase):
         self.assertEqual(sanitize_filename(""), "unknown_file")
         self.assertEqual(len(sanitize_filename("a" * 200)), 100)
         self.assertEqual(sanitize_filename(123), "unknown_file")
-
-    def test_check_file_size(self):
-        with tempfile.NamedTemporaryFile(delete=False) as small_file:
-            small_file.write(b"a" * 1024)
-            small_path = Path(small_file.name)
-
-        try:
-            self.assertTrue(check_file_size(small_path, max_size_mb=1))
-            self.assertFalse(check_file_size(small_path, max_size_mb=0.0001))
-            self.assertFalse(check_file_size("nonexistent_file.csv"))
-        finally:
-            small_path.unlink(missing_ok=True)
 
     def test_validate_csv_structure(self):
         with tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False, encoding="utf-8") as f:

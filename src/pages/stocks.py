@@ -10,7 +10,7 @@ from nicegui import run as background
 from nicegui import ui
 
 from src import database, theme, views
-from src.config import F1_THRESHOLD, PROCESS_DATA_FILE_PATH, get_logger
+from src.config import F1_THRESHOLD, F_SCORE_COLUMN, PROCESS_DATA_FILE_PATH, get_logger
 from src.models import EquityTicker
 from src.pages.common import button, day_label, empty, money, watched_symbols
 from src.results import (
@@ -48,7 +48,7 @@ ROW_TEMPLATE = r"""
   </q-td>
   <q-td key="score" :props="props" style="min-width: 120px; max-width: 170px">
     <template v-if="props.row.score !== null">
-      <span style="white-space: nowrap"><span class="score-bar" aria-hidden="true"><i :style="{width: Math.min(100, Math.max(0, props.row.score)) + '%'}"></i><b></b></span>{{ props.row.score }}</span>
+      <span style="white-space: nowrap"><span class="score-bar" aria-hidden="true"><i :style="{width: Math.min(100, Math.max(0, props.row.score / 9 * 100)) + '%'}"></i><b></b></span>{{ props.row.score }}</span>
     </template>
     <span v-else class="ledger-note">{{ props.row.score_label }}</span>
   </q-td>
@@ -128,7 +128,7 @@ class _StocksView:
                     with ui.row().classes("items-center gap-6 flex-wrap"):
                         with ui.column().classes("gap-0 w-56"):
                             self.score_label = ui.label("Any F-Score").classes("soft")
-                            self.min_score = ui.slider(min=0, max=100, step=5, value=0).props('aria-label="Minimum F-Score"')
+                            self.min_score = ui.slider(min=0, max=9, step=1, value=0).props('aria-label="Minimum F-Score"')
                         self.breakouts = ui.switch("Breakouts only")
                         self.watched_only = ui.switch("Watched only")
                         ui.button("Clear filters", on_click=self.clear, color=None).props("flat no-caps").classes("ledger-text-btn")
@@ -184,15 +184,16 @@ class _StocksView:
     # ----- charts -----
 
     def _charts(self) -> None:
-        df = self.df.assign(**{"Piotroski F1 Score": pd.to_numeric(self.df["Piotroski F1 Score"], errors="coerce")})
-        scored = int(df["Piotroski F1 Score"].notna().sum())
+        df = self.df
+        scored = int(df[F_SCORE_COLUMN].notna().sum())
         with ui.element("div").classes("w-full").style(
                 "display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px"):
             bands, counts = score_distribution(df)
-            self._chart("F-Score spread", f"{scored} of {len(df)} stocks scored. The breakout scan needs above {F1_THRESHOLD:g}.",
-                        bar_options([b.split("-")[0] for b in bands], counts, [str(n) if n else "" for n in counts],
+            self._chart("F-Score spread", f"{scored} of {len(df)} stocks scored, out of 9. The breakout scan looks at "
+                                          f"{F1_THRESHOLD:g} or more.",
+                        bar_options(bands, counts, [str(n) if n else "" for n in counts],
                                     [f"F-Score {b}: {n} stock{'s' * (n != 1)}" for b, n in zip(bands, counts)]),
-                        9 * 34 + 40)
+                        10 * 34 + 40)
             sectors, counts = sector_counts(df)
             self._chart("Stocks by sector", "Click a sector to show only its stocks.",
                         bar_options(sectors, counts, [str(n) for n in counts],

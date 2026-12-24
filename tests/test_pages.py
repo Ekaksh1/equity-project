@@ -51,7 +51,7 @@ class PageModuleTests(unittest.TestCase):
         from src.pages import stocks
         df = pd.DataFrame({
             "symbol": ["A.NS", "B.NS"], "name": ["Alpha", None], "sector": ["Tech", None],
-            "current_price": [100.0, None], "previous_close": [98.0, None], "Piotroski F1 Score": [80.0, None],
+            "current_price": [100.0, None], "previous_close": [98.0, None], "F-Score": [8, None],
             "F-Score Status": ["Scored", "Not applicable (bank, insurer or lender)"],
             "breakout": [True, False], "Classic Breakout Date": [None, None],
             "pe_ratio": [None, None], "support": [None, None], "resistance": [None, None], "market_capitalization": [None, None],

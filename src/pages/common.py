@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from nicegui import ui
 
-from src import database
+from src import database, views
 from src.results import currency_for
 from src.views import signed_pct
 
@@ -43,12 +43,12 @@ def day_label(day: Optional[float]) -> None:
 
 
 def score_cell(score: Optional[float], missing_text: str = "Not scored") -> None:
-    """A bar with the breakout scan's cutoff marked at 30, then the number."""
+    """A bar out of 9 with the breakout scan's cutoff marked, then the number."""
     if score is None:
         ui.label(missing_text).classes("ledger-note")
         return
     with ui.row().classes("items-center gap-0 no-wrap"):
-        ui.html(f'<span class="score-bar" aria-hidden="true"><i style="width:{max(0.0, min(score, 100.0)):.1f}%"></i><b></b></span>',
+        ui.html(f'<span class="score-bar" aria-hidden="true"><i style="width:{views.score_bar_percent(score):.1f}%"></i><b></b></span>',
                 sanitize=False)
         ui.label(f"{score:g}")
 

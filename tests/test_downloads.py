@@ -81,7 +81,7 @@ class TestRetries(Quiet):
         xlsx = self.folder / "p.xlsx"
         safe_write_excel(pd.DataFrame({
             "symbol": ["TCS.NS"], "market_capitalization": [1e13], "sector": ["Technology"],
-            "industry": ["IT Services"], "Piotroski F1 Score": [50.0],
+            "industry": ["IT Services"], "F-Score": [5],
         }), xlsx)
         limited = patch.object(FundamentalAnalysis, "_fetch_financial_data",
                                staticmethod(MagicMock(side_effect=YahooRateLimited("limited"))))

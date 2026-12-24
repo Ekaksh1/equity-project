@@ -1,6 +1,6 @@
 # Equity Analysis System
 
-An equity screening and analysis application combining fundamental analysis (weighted Piotroski F-Score) with technical breakout and swing pattern detection using Yahoo Finance data.
+An equity screening and analysis application combining fundamental analysis (Piotroski F-Score, 0-9) with technical breakout and swing pattern detection using Yahoo Finance data.
 
 ## Pages
 
@@ -175,20 +175,28 @@ Prices use completed trading days only: during market hours today's bar is left 
 ## Configuration
 
 Key configuration lives in [src/config.py](src/config.py):
-- `F1_THRESHOLD`: Minimum F-Score for the breakout scan (default `30.0` on a `0–100` scale)
+- `F1_THRESHOLD`: Minimum F-Score for the breakout scan (default `4`, out of 9)
 - `F1_MCAP_THRESHOLD`: Minimum market cap for F-Score scoring (default `50e9`, in the listing's currency; override with the `F1_MCAP_THRESHOLD` env var)
 - `DEFAULT_SYMBOL_SUFFIX`: Added to symbols without one (default `.NS`; set to empty to add none)
 - `INFO_MAX_AGE_HOURS`: Step 0 re-fetches company info older than this (default `24`)
 - `STATEMENTS_MAX_AGE_DAYS`: Financial statements are downloaded again after this many days (default `7`)
-- `MCAP_THRESHOLD_SMALL` / `MCAP_THRESHOLD_MID` / `MCAP_THRESHOLD_LARGE`: Market cap thresholds
 - `PROCESS_DATA_FILE_PATH`: Output workbook path (`data/processed_data.xlsx`)
+
+A number setting that is not a number, or is out of range, is ignored: the app uses the default,
+logs a warning and lists it at the top of the Settings page.
 
 ## How the F-Score works
 
-Nine yes/no signals are worth 50 (profitability), 30 (debt and liquidity) and 20 (efficiency) points.
+The score follows Piotroski (2000): nine yes/no checks, one point each, for a score from 0 to 9.
+Return on assets and asset turnover use assets at the start of the year, and the debt ratio uses
+average assets, so each check needs three years of balance sheets.
 
-- A signal is **unknown** when Yahoo lacks the data. Unknown signals are left out, and the score is the
-  share of known points earned. With fewer than 7 known signals, no score is given.
+- **Strong** is 7-9, **Mixed** 4-6 and **Weak** 0-3. The breakout scan looks at stocks scoring 4 or more.
+- A check is **unknown** when Yahoo lacks the data, and earns no point. With fewer than 7 known checks,
+  no score is given.
+- The older weighted score (50/30/20 points for profitability, debt and liquidity, and efficiency, out
+  of 100) is still saved as `Weighted F-Score` in the workbook and the CSV download, for comparison.
+  Workbooks and runs saved before the change get their 0-9 score from their saved checks.
 - **Banks, insurers and lenders are not scored**, because they do not report figures such as a current
   ratio. They skip the F-Score filter and are scanned for breakouts on price alone.
 - `F-Score Status` shows the result, such as `6 of 8 passed, 1 unknown`, or why there is no score. The
