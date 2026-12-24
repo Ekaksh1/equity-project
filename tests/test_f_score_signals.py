@@ -21,7 +21,11 @@ from src.models import (
     f_score_applies,
     with_standard_scores,
 )
-from src.utils import safe_read_excel, safe_write_excel
+from tests.helpers import (
+    read_results,
+    temp_store,
+    write_results,
+)
 
 YEARS = [pd.Timestamp("2026-03-31"), pd.Timestamp("2025-03-31")]
 # The balance sheet has a third year: the paper divides by assets at the start of each year.
@@ -148,15 +152,15 @@ class TestPipelineStatus(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.xlsx = Path(tmp.name) / "p.xlsx"
-        for patcher in (patch.object(pipeline, "PROCESS_DATA_FILE_PATH", self.xlsx), patch.dict(settings._run_values, {"mcap_cutoff": 1000})):
+        for patcher in (temp_store(self.xlsx), patch.dict(settings._run_values, {"mcap_cutoff": 1000})):
             patcher.start()
             self.addCleanup(patcher.stop)
 
     def _score(self, rows, fetch):
-        safe_write_excel(pd.DataFrame(rows), self.xlsx)
+        write_results(pd.DataFrame(rows), self.xlsx)
         with patch.object(FundamentalAnalysis, "_fetch_financial_data", staticmethod(fetch)):
             count = pipeline.calculate_f1_scores()
-        return count, safe_read_excel(self.xlsx).set_index("symbol")
+        return count, read_results(self.xlsx).set_index("symbol")
 
     def test_every_stock_gets_a_status(self):
         def fetch(symbol):
@@ -188,7 +192,7 @@ class TestPipelineStatus(unittest.TestCase):
         self.assertIn("Could not score: timeout", status["NEVER.NS"])
 
     def test_banks_are_still_scanned_for_breakouts(self):
-        safe_write_excel(pd.DataFrame({
+        write_results(pd.DataFrame({
             "symbol": ["BANK.NS", "WEAK.NS", "FOUR.NS", "UNKNOWN.NS"], SCORE: [None, 3, 4, None],
             F_SCORE_STATUS_COLUMN: [F_SCORE_NOT_APPLICABLE, "3 of 9 passed", "4 of 9 passed", "Could not score: timeout"],
         }), self.xlsx)

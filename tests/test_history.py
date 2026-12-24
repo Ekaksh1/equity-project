@@ -9,10 +9,14 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from src import database, history, pipeline, results
+from src import database, history, pipeline
 from src.config import DATA_DIR
 from src.models import EquityTicker
-from src.utils import safe_write_excel
+from tests.helpers import (
+    use_temp_store,
+    write_results,
+    write_swing_sheet,
+)
 
 WEIGHTED = "Weighted F-Score"
 
@@ -24,23 +28,19 @@ class HistoryTest(unittest.TestCase):
         self.folder = Path(tmp.name)
         self.db = self.folder / "history.db"
         self.xlsx = self.folder / "processed_data.xlsx"
-        patches = [patch.object(database, "DB_PATH", self.db)]
-        patches += [patch.object(m, "PROCESS_DATA_FILE_PATH", self.xlsx) for m in (pipeline, results, history)]
-        for p in patches:
-            p.start()
-            self.addCleanup(p.stop)
+        use_temp_store(self, self.xlsx)
 
     def write_workbook(self, score=57.5, standard=5):
-        safe_write_excel(pd.DataFrame({
+        write_results(pd.DataFrame({
             "symbol": ["TCS.NS", "HDFCBANK.NS"], "name": ["TCS", "HDFC Bank"], "current_price": [2500.0, 870.0],
             "F-Score": [standard, None], WEIGHTED: [score, None], "F-Score Status": ["5 of 9 passed", "Not applicable (bank, insurer or lender)"],
             "Signal: Positive ROA": ["pass", None], "Signal Details": [json.dumps({"Positive ROA": "27.0%"}), None],
             "Classic Breakout": [False, True], "Classic Breakout Date": [None, pd.Timestamp("2026-12-22")],
         }), self.xlsx)
-        safe_write_excel(pd.DataFrame({
+        write_swing_sheet(pd.DataFrame({
             "symbol": ["TCS.NS", "TCS.NS"], "Date": ["2026-10-01 00:00:00+05:30"] * 2,
             "Swing Type": ["swing_low", "swing_low"], "Swing Price": [2400.0, 2400.0],
-        }), self.xlsx, sheet_name="Swings_5")
+        }), self.xlsx)
 
     def runs(self):
         return database.recent_runs()
@@ -106,7 +106,7 @@ class TestRecordedRuns(HistoryTest):
             pipeline.run_step(1)
         run = self.runs().iloc[0]
         self.assertEqual((run["kind"], run["status"], run["stocks"]), ("F-Scores", "failed", 0))
-        self.assertIn("No processed data file", run["error"])
+        self.assertIn("No results yet", run["error"])
 
     def test_failures_are_kept_when_a_full_run_fails(self):
         csv = self.folder / "symbols.csv"
@@ -129,8 +129,8 @@ class TestRecordedRuns(HistoryTest):
                 patch.object(EquityTicker, "get_historical_data", lambda self, years_ago=1: pd.DataFrame()):
             self.assertEqual(pipeline.run_step(2), 0)
 
-    def test_workbook_is_imported_once(self):
-        history.import_workbook_once()  # no workbook yet: nothing to import
+    def test_results_are_imported_into_the_history_once(self):
+        history.import_workbook_once()  # no results yet: nothing to import
         self.assertEqual(database.count_runs(), 0)
         self.write_workbook()
         history.import_workbook_once()
@@ -139,11 +139,6 @@ class TestRecordedRuns(HistoryTest):
         self.assertEqual(runs["kind"].tolist(), ["Imported"])
         self.assertEqual(runs["stocks"].tolist(), [2])
 
-    def test_unreadable_workbook_leaves_no_run(self):
-        self.xlsx.write_text("not a workbook", encoding="utf-8")
-        with self.assertRaises(Exception):  # noqa: B017 - any error will do
-            history.import_workbook_once()
-        self.assertEqual(database.count_runs(), 0)
 
     def test_run_rows(self):
         run_id = database.start_run("Full analysis", "dashboard", started_at="2026-12-22T10:00:00")

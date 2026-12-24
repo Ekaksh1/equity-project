@@ -13,7 +13,11 @@ import pandas as pd
 
 from src import config, pipeline, stock_lists
 from src.models import EquityTicker
-from src.utils import safe_read_excel, safe_write_excel
+from tests.helpers import (
+    read_results,
+    temp_store,
+    write_results,
+)
 
 NSE_CSV = "Company Name,Industry,Symbol,Series,ISIN Code\n" + "".join(
     f"Company {i} Ltd.,Services,STOCK{i},EQ,INE{i:09d}\n" for i in range(12)
@@ -146,16 +150,16 @@ class TestResultsFollowTheList(unittest.TestCase):
         self.xlsx = Path(tmp.name) / "processed.xlsx"
         self.csv = Path(tmp.name) / "symbols.csv"
         now = pd.Timestamp.now()
-        safe_write_excel(pd.DataFrame({
+        write_results(pd.DataFrame({
             "symbol": ["KEEP.NS", "GONE.NS"], "name": ["Keep", "Gone"], "market_capitalization": [1, 2],
             "current_price": [10.0, 20.0], "updated_at": [now, now], "Piotroski F1 Score": [55.0, 65.0],
         }), self.xlsx)
 
     def _run(self, symbols, fetch=_fake_fetch):
         self.csv.write_text("SYMBOL\n" + "\n".join(symbols) + "\n", encoding="utf-8")
-        with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", self.xlsx), patch.object(EquityTicker, "_fetch_data", fetch):
+        with temp_store(self.xlsx), patch.object(EquityTicker, "_fetch_data", fetch):
             pipeline.gather_equity_info(self.csv, max_age_hours=24)
-        return safe_read_excel(self.xlsx).set_index("symbol")
+        return read_results(self.xlsx).set_index("symbol")
 
     def test_stocks_not_on_the_list_are_removed(self):
         out = self._run(["KEEP", "NEW"])

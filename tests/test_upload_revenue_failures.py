@@ -13,7 +13,12 @@ from nicegui.events import UploadEventArguments
 from src import pipeline, stock_lists
 from src.models import FundamentalAnalysis
 from src.pages import settings as ui
-from src.utils import safe_read_csv, safe_read_excel, safe_write_excel
+from src.utils import safe_read_csv
+from tests.helpers import (
+    read_results,
+    temp_store,
+    write_results,
+)
 
 
 class TestUpload(unittest.TestCase):
@@ -76,7 +81,7 @@ class TestFailedDownloads(unittest.TestCase):
         self.xlsx = Path(tmp.name) / "processed.xlsx"
         self.csv = Path(tmp.name) / "symbols.csv"
         self.csv.write_text("SYMBOL\nGOOD\nBAD\n", encoding="utf-8")
-        patcher = patch.object(pipeline, "PROCESS_DATA_FILE_PATH", self.xlsx)
+        patcher = temp_store(self.xlsx)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -92,19 +97,19 @@ class TestFailedDownloads(unittest.TestCase):
             self.assertEqual(pipeline.gather_equity_info(self.csv, failures=failures), 1)
             self.assertEqual(list(failures), ["BAD.NS"])
             self.assertIn("rate limited", failures["BAD.NS"])
-            self.assertEqual(safe_read_excel(self.xlsx)["symbol"].tolist(), ["GOOD.NS"])
+            self.assertEqual(read_results(self.xlsx)["symbol"].tolist(), ["GOOD.NS"])
             yahoo.reset_mock()
             pipeline.gather_equity_info(self.csv)
             self.assertEqual([c.args[0] for c in yahoo.call_args_list], ["BAD.NS"])
 
     def test_blank_row_from_older_version_is_refetched(self):
-        safe_write_excel(pd.DataFrame({
+        write_results(pd.DataFrame({
             "symbol": ["GOOD.NS"], "name": [None], "market_capitalization": [None],
             "current_price": [None], "updated_at": [pd.Timestamp.now()],
         }), self.xlsx)
         with patch("src.models.yf.Ticker", side_effect=self._yahoo):
             pipeline.gather_equity_info(self.csv)
-        self.assertEqual(safe_read_excel(self.xlsx)["name"].tolist(), ["Good Ltd"])
+        self.assertEqual(read_results(self.xlsx)["name"].tolist(), ["Good Ltd"])
 
     def test_full_run_explains_when_nothing_downloads(self):
         with patch("src.models.yf.Ticker", side_effect=RuntimeError("rate limited")):

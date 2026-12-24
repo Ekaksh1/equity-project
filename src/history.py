@@ -8,7 +8,7 @@ from typing import Any, Iterator, Optional
 
 import pandas as pd
 
-from src import database, settings
+from src import database, settings, store
 from src.config import (
     F_SCORE_COLUMN,
     F_SCORE_DETAILS_COLUMN,
@@ -16,7 +16,6 @@ from src.config import (
     F_SCORE_SIGNAL_COLUMN_TEMPLATE,
     F_SCORE_STATUS_COLUMN,
     INFO_MAX_AGE_HOURS,
-    PROCESS_DATA_FILE_PATH,
     WEIGHTED_SCORE_COLUMN,
     get_logger,
 )
@@ -36,7 +35,7 @@ def current_settings() -> dict[str, Any]:
 
 def snapshot() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The workbook's stocks and swing levels as rows for the history database."""
-    if not PROCESS_DATA_FILE_PATH.exists():
+    if not store.has_results():
         return [], []
     df, swings = load_results()
     stocks = []
@@ -77,6 +76,7 @@ def recorded_run(kind: str, source: str, symbols_file: Optional[Path] = None) ->
     outcome: dict[str, Any] = {"summary": "", "failures": {}}
     run_id = None
     try:
+        store.import_workbook_once()  # first: the daily run and command line never pass app start
         import_workbook_once()
         run_id = database.start_run(kind, source, str(symbols_file) if symbols_file else None, current_settings())
     except Exception as e:
@@ -111,15 +111,18 @@ def _finish(run_id: Optional[int], status: str, outcome: dict[str, Any], error: 
 
 
 def import_workbook_once() -> None:
-    """Start the history with the workbook's current results, so the first run has a baseline."""
-    if database.count_runs() or not PROCESS_DATA_FILE_PATH.exists():
+    """Start the history with the current results, so the first run has a baseline.
+
+    Runs after store.import_workbook_once(), which has moved the old workbook's results in.
+    """
+    if database.count_runs() or not store.has_results():
         return
-    saved = datetime.fromtimestamp(PROCESS_DATA_FILE_PATH.stat().st_mtime).isoformat(timespec="seconds")
+    saved = store.imported_at() or datetime.now().isoformat(timespec="seconds")
     stocks, swings = snapshot()  # read first, so a bad workbook leaves no half-made run
     run_id = database.start_run("Imported", "workbook", settings=current_settings(), started_at=saved)
     database.finish_run(run_id, "finished", summary="Results from before run history started",
                         stocks=stocks, swings=swings, finished_at=saved)
-    logger.info(f"Imported {len(stocks)} stocks from {PROCESS_DATA_FILE_PATH.name} into the run history")
+    logger.info(f"Imported {len(stocks)} stocks into the run history")
 
 
 def run_rows(limit: int = 20) -> list[dict[str, Any]]:

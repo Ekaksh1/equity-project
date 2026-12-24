@@ -9,7 +9,11 @@ import numpy as np
 import pandas as pd
 
 from src.models import EquityTicker
-from src.utils import safe_read_excel, safe_write_excel
+from tests.helpers import (
+    read_results,
+    temp_store,
+    write_results,
+)
 
 
 def _breakout_history() -> pd.DataFrame:
@@ -54,13 +58,13 @@ class TestBreakoutDate(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             xlsx = Path(tmp) / "processed.xlsx"
-            safe_write_excel(
+            write_results(
                 pd.DataFrame({"symbol": ["UP.NS", "FLAT.NS"], "F-Score": [6, 6]}), xlsx
             )
-            with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", xlsx), \
+            with temp_store(xlsx), \
                     patch.object(EquityTicker, "get_historical_data", fake_hist):
                 count = pipeline.scan_breakouts()
-            out = safe_read_excel(xlsx).set_index("symbol")
+            out = read_results(xlsx).set_index("symbol")
 
         self.assertEqual(count, 1)
         self.assertTrue(out.loc["UP.NS", "Classic Breakout"])
@@ -85,8 +89,8 @@ class TestBreakoutCutoffSetting(unittest.TestCase):
         for cutoff, found in ((6, 1), (7, 0)):
             with self.subTest(cutoff=cutoff), tempfile.TemporaryDirectory() as tmp:
                 xlsx = Path(tmp) / "processed.xlsx"
-                safe_write_excel(pd.DataFrame({"symbol": ["UP.NS"], "F-Score": [6]}), xlsx)
-                with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", xlsx), \
+                write_results(pd.DataFrame({"symbol": ["UP.NS"], "F-Score": [6]}), xlsx)
+                with temp_store(xlsx), \
                         patch.object(EquityTicker, "get_historical_data", fake_hist), \
                         patch.dict(settings._run_values, {"f_score_cutoff": cutoff}):
                     self.assertEqual(pipeline.scan_breakouts(), found)

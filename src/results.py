@@ -6,14 +6,12 @@ from typing import Any, Optional
 
 import pandas as pd
 
-from src import settings
+from src import settings, store
 from src.config import (
     F_SCORE_COLUMN,
     F_SCORE_DETAILS_COLUMN,
     F_SCORE_SIGNAL_COLUMN_TEMPLATE,
     F_SCORE_STATUS_COLUMN,
-    PROCESS_DATA_FILE_PATH,
-    SWING_SHEET,
     WEIGHTED_SCORE_COLUMN,
 )
 from src.currency import currency_sign, listing_currency
@@ -34,12 +32,8 @@ SURFACE = "#2A2A2C"
 
 def load_results() -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return (stocks, swing levels). Stocks gain ``support`` and ``resistance`` columns."""
-    with pd.ExcelFile(PROCESS_DATA_FILE_PATH) as book:
-        df = with_standard_scores(pd.read_excel(book, sheet_name=0))
-        sheet = SWING_SHEET if SWING_SHEET in book.sheet_names else next(
-            (name for name in book.sheet_names if str(name).startswith("Swings_")), None)
-        swings = pd.read_excel(book, sheet_name=sheet) if sheet else pd.DataFrame()
-    swings = swings.reindex(columns=["symbol", "Date", "Swing Type", "Swing Price"])
+    df = with_standard_scores(store.read_stocks())
+    swings = store.read_swings().reindex(columns=store.SWING_COLUMNS)
     for col in NUMBER_COLUMNS:
         df[col] = pd.to_numeric(df[col], errors="coerce") if col in df.columns else float("nan")
     for col in [*TEXT_COLUMNS, "Classic Breakout", "Classic Breakout Date", "updated_at", F_SCORE_DETAILS_COLUMN]:

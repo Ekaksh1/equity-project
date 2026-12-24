@@ -14,8 +14,7 @@ import pandas as pd
 from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
-from src import config
-from src.utils import safe_append_to_excel, safe_write_excel
+from src import config, store
 
 MAIN = Path(__file__).with_name("page_main.py")
 
@@ -25,7 +24,7 @@ def write_sample_results() -> None:
         "Positive ROA", "Rising ROA", "Positive cash flow", "Cash flow above profit", "Lower debt ratio",
         "Higher current ratio", "No new shares", "Higher gross margin", "Higher asset turnover")}
     signals["Signal: No new shares"][0] = "fail"  # TCS passes the other eight
-    safe_write_excel(pd.DataFrame({
+    store.write_stocks(pd.DataFrame({
         "symbol": ["TCS.NS", "HDFCBANK.NS", "ITC.NS"],
         "name": ["Tata Consultancy Services", "HDFC Bank", "ITC Limited"],
         "sector": ["Technology", "Financial Services", "Consumer Defensive"],
@@ -37,10 +36,10 @@ def write_sample_results() -> None:
         "F-Score Status": ["8 of 9 passed", "Not applicable (bank, insurer or lender)", "3 of 9 passed"],
         **signals, "Signal Details": [json.dumps({"Positive ROA": "27.0%"}), None, None],
         "Classic Breakout": [True, False, False], "Classic Breakout Date": [pd.Timestamp("2026-12-22"), None, None],
-    }), config.PROCESS_DATA_FILE_PATH)
-    safe_append_to_excel(pd.DataFrame({
+    }))
+    store.write_swings(pd.DataFrame({
         "symbol": ["TCS.NS"], "Date": ["2026-10-01 00:00:00+05:30"], "Swing Type": ["swing_low"], "Swing Price": [2400.0],
-    }), config.PROCESS_DATA_FILE_PATH, sheet_name="Swings_5")
+    }))
     config.FILE_DIR.mkdir(parents=True, exist_ok=True)
     symbols = config.FILE_DIR / "symbols_sample.csv"
     symbols.write_text("SYMBOL\nTCS.NS\nHDFCBANK.NS\nITC.NS\n", encoding="utf-8")
@@ -70,9 +69,8 @@ class TestPagesRender(unittest.TestCase):
             self.assertEqual(sorted(seen[path]), sorted(symbols), path)
 
     def test_with_sample_results(self):
-        config.PROCESS_DATA_FILE_PATH.parent.mkdir(parents=True, exist_ok=True)
         write_sample_results()
-        self.addCleanup(config.PROCESS_DATA_FILE_PATH.unlink, missing_ok=True)
+        self.addCleanup(store.clear)
         self.addCleanup(config.set_uploaded_file_path, None)
         self.visit({
             "/": ["Breakouts today", "Tata Consultancy Services", "Watching"],
@@ -85,7 +83,7 @@ class TestPagesRender(unittest.TestCase):
         }, table_rows={"/stocks": ["TCS.NS", "HDFCBANK.NS", "ITC.NS"]})
 
     def test_with_no_results_yet(self):
-        config.PROCESS_DATA_FILE_PATH.unlink(missing_ok=True)
+        store.clear()
         self.visit({"/": ["Pick a stock list"], "/stocks": ["EquityFlow"], "/performance": ["Track record"],
                     "/settings": ["No list chosen yet"]})
 

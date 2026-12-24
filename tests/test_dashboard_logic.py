@@ -13,7 +13,14 @@ import pandas as pd
 from src import pipeline, results, runner, utils
 from src.models import EquityTicker
 from src.pages import stocks as stocks_page
-from src.utils import FileHandlingError, safe_read_excel, safe_write_excel
+from src.utils import FileHandlingError
+from tests.helpers import (
+    read_results,
+    read_swing_sheet,
+    use_temp_store,
+    write_results,
+    write_swing_sheet,
+)
 
 SCORE = "F-Score"
 
@@ -24,15 +31,12 @@ class WorkbookTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
         self.xlsx = self.folder / "p.xlsx"
-        for module in (pipeline, results):
-            patcher = patch.object(module, "PROCESS_DATA_FILE_PATH", self.xlsx)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        use_temp_store(self, self.xlsx)
 
 
 class TestRunner(WorkbookTest):
     def test_runs_in_background_and_reports_progress(self):
-        safe_write_excel(pd.DataFrame({"symbol": ["A.NS", "B.NS"]}), self.xlsx)
+        write_results(pd.DataFrame({"symbol": ["A.NS", "B.NS"]}), self.xlsx)
         release, reached = threading.Event(), threading.Event()
 
         def history(ticker, years_ago=1):
@@ -57,7 +61,7 @@ class TestRunner(WorkbookTest):
 
     def test_error_is_reported(self):
         runner.start(1)
-        self.assertIn("No processed data file", runner.wait().error)
+        self.assertIn("No results yet", runner.wait().error)
 
     def test_lock_blocks_a_second_run_then_frees(self):
         with pipeline._exclusive_run():
@@ -69,43 +73,33 @@ class TestRunner(WorkbookTest):
 
 class TestEmptyScansClearOldResults(WorkbookTest):
     def test_breakouts(self):
-        safe_write_excel(pd.DataFrame({"symbol": ["A.NS"], SCORE: [1], "Classic Breakout": [True]}), self.xlsx)
+        write_results(pd.DataFrame({"symbol": ["A.NS"], SCORE: [1], "Classic Breakout": [True]}), self.xlsx)
         self.assertEqual(pipeline.scan_breakouts(), 0)
-        self.assertEqual(safe_read_excel(self.xlsx)["Classic Breakout"].tolist(), [False])
+        self.assertEqual(read_results(self.xlsx)["Classic Breakout"].tolist(), [False])
 
     def test_swings(self):
-        safe_write_excel(pd.DataFrame({"symbol": ["A.NS"]}), self.xlsx)
-        safe_write_excel(pd.DataFrame({"symbol": ["A.NS"], "Swing Price": [1.0]}), self.xlsx, sheet_name="Swings")
+        write_results(pd.DataFrame({"symbol": ["A.NS"]}), self.xlsx)
+        write_swing_sheet(pd.DataFrame({"symbol": ["A.NS"], "Swing Price": [1.0]}), self.xlsx)
         with patch.object(EquityTicker, "get_historical_data", lambda self, years_ago=1: pd.DataFrame()):
             pipeline.scan_swings()
-        self.assertTrue(safe_read_excel(self.xlsx, sheet_name="Swings").empty)
+        self.assertTrue(read_swing_sheet(self.xlsx).empty)
 
-    def test_swings_replace_older_swing_sheets(self):
-        safe_write_excel(pd.DataFrame({"symbol": ["A.NS"]}), self.xlsx)
-        for old in ("Swings_5", "Swings_2"):
-            safe_write_excel(pd.DataFrame({"Swing Price": [1.0]}), self.xlsx, sheet_name=old)
-        safe_write_excel(pd.DataFrame({"note": ["keep me"]}), self.xlsx, sheet_name="Notes")
-        with patch.object(EquityTicker, "get_historical_data", lambda self, years_ago=1: pd.DataFrame()):
-            pipeline.scan_swings()
-        with pd.ExcelFile(self.xlsx) as book:
-            self.assertEqual(book.sheet_names, ["Sheet1", "Notes", "Swings"])
-        self.assertEqual(safe_read_excel(self.xlsx)["symbol"].tolist(), ["A.NS"])
 
 
 class TestSafeSave(WorkbookTest):
     def test_locked_file_is_left_intact_with_a_clear_error(self):
-        safe_write_excel(pd.DataFrame({"a": [1]}), self.xlsx)
+        utils.safe_write_excel(pd.DataFrame({"a": [1]}), self.xlsx)
         with patch.object(utils.os, "replace", side_effect=PermissionError), patch.object(utils.time, "sleep"):
             with self.assertRaisesRegex(FileHandlingError, "Close it in Excel"):
-                safe_write_excel(pd.DataFrame({"a": [2]}), self.xlsx)
-        self.assertEqual(safe_read_excel(self.xlsx)["a"].tolist(), [1])
-        self.assertEqual([p.name for p in self.folder.iterdir()], ["p.xlsx"])
+                utils.safe_write_excel(pd.DataFrame({"a": [2]}), self.xlsx)
+        self.assertEqual(utils.safe_read_excel(self.xlsx)["a"].tolist(), [1])
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir() if p.suffix == ".xlsx"), ["p.xlsx"])
 
 
 class TestResults(WorkbookTest):
     def setUp(self):
         super().setUp()
-        safe_write_excel(pd.DataFrame({
+        write_results(pd.DataFrame({
             "symbol": ["TCS.NS", "HDFCBANK.NS", "NEW.NS"],
             "name": ["Tata Consultancy", "HDFC Bank", None],
             "sector": ["Technology", "Financial Services", None],
@@ -117,10 +111,10 @@ class TestResults(WorkbookTest):
             "Signal: Positive ROA": ["pass", None, None],
             "Signal Details": [json.dumps({"Positive ROA": "27.0%"}), None, None],
         }), self.xlsx)
-        safe_write_excel(pd.DataFrame({
+        write_swing_sheet(pd.DataFrame({
             "symbol": ["TCS.NS"] * 4, "Date": ["2026-10-01 00:00:00+05:30"] * 4,
             "Swing Type": ["swing_low", "swing_low", "swing_high", "swing_high"], "Swing Price": [2300, 2400, 2700, 2900],
-        }), self.xlsx, sheet_name="Swings_5")
+        }), self.xlsx)
         self.df, self.swings = results.load_results()
 
     def _symbols(self, **filters):

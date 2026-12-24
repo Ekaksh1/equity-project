@@ -9,8 +9,8 @@ import pandas as pd
 from nicegui import run as background
 from nicegui import ui
 
-from src import database, settings, theme, views
-from src.config import F_SCORE_COLUMN, PROCESS_DATA_FILE_PATH, get_logger
+from src import database, settings, store, theme, views
+from src.config import F_SCORE_COLUMN, get_logger
 from src.models import EquityTicker
 from src.pages.common import button, day_label, empty, money, watched_symbols
 from src.results import (
@@ -88,7 +88,7 @@ def _download(df: pd.DataFrame, kind: str) -> None:
 def stocks_page(sector: Optional[str] = None, stock: Optional[str] = None) -> None:
     """Both come from the address: /stocks?sector=Technology, or /stocks?stock=TCS.NS to open a stock."""
     with theme.page("stocks"):
-        if not PROCESS_DATA_FILE_PATH.exists():
+        if not store.has_results():
             _no_results("No results yet. Pick a stock list and run the analysis on the Today page.")
             return
         try:

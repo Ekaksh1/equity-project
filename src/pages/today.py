@@ -7,8 +7,8 @@ from typing import Any, Optional
 import pandas as pd
 from nicegui import ui
 
-from src import autorun, changes, database, runner, stock_lists, theme, track, views
-from src.config import PROCESS_DATA_FILE_PATH, get_current_csv_file, get_logger
+from src import autorun, changes, database, runner, stock_lists, store, theme, track, views
+from src.config import get_current_csv_file, get_logger
 from src.pages.common import (
     button,
     cell,
@@ -54,7 +54,7 @@ def _load() -> dict[str, Any]:
     """Everything the page shows, read once when it opens. A missing piece becomes empty."""
     data: dict[str, Any] = {"df": pd.DataFrame(), "watchlist": pd.DataFrame(columns=["symbol", "note"]),
                             "changes": None, "finished": 0, "last_run": None, "signals": pd.DataFrame()}
-    if PROCESS_DATA_FILE_PATH.exists():
+    if store.has_results():
         try:
             data["df"], _ = load_results()
         except Exception as e:

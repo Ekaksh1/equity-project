@@ -22,7 +22,11 @@ import pandas as pd
 
 from src import pipeline
 from src.models import EquityTicker
-from src.utils import safe_write_excel
+from tests.helpers import (
+    read_swing_sheet,
+    temp_store,
+    write_results,
+)
 
 DATES = pd.date_range("2026-01-05", periods=9, freq="B")
 
@@ -40,15 +44,15 @@ class TestScanSwings(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.xlsx = Path(tmp.name) / "processed.xlsx"
-        safe_write_excel(pd.DataFrame({"symbol": ["TEST.NS"]}), self.xlsx)
-        for p in (patch.object(pipeline, "PROCESS_DATA_FILE_PATH", self.xlsx), patch.object(pipeline, "_prefetch")):
+        write_results(pd.DataFrame({"symbol": ["TEST.NS"]}), self.xlsx)
+        for p in (temp_store(self.xlsx), patch.object(pipeline, "_prefetch")):
             p.start()
             self.addCleanup(p.stop)
 
     def scan(self, hist: pd.DataFrame) -> pd.DataFrame:
         with patch.object(EquityTicker, "get_historical_data", lambda self, years_ago=1: hist):
             found = pipeline.scan_swings(window=2)
-        sheet = pd.read_excel(self.xlsx, sheet_name="Swings")
+        sheet = read_swing_sheet(self.xlsx)
         self.assertEqual(found, len(sheet))
         return sheet
 

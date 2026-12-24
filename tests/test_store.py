@@ -51,6 +51,21 @@ class TestRoundTrip(StoreTest):
         back = store.read_stocks(db_path=self.db)
         pd.testing.assert_frame_equal(back, df, check_dtype=True)
 
+    def test_mixed_columns_with_timestamps_and_numpy_values(self):
+        df = pd.DataFrame({
+            "symbol": ["A.NS", "B.NS", "C.NS"],
+            "updated_at": pd.Series([pd.Timestamp("2026-12-24 16:15"), None, pd.Timestamp("2026-12-23")], dtype=object),
+            "mixed": pd.Series([np.int64(3), "text", np.float64(1.5)], dtype=object),
+            "numbers": pd.Series([np.int64(3), None, 2472.3], dtype=object),  # as gather_equity_info leaves them
+        })
+        store.write_stocks(df, db_path=self.db)
+        back = store.read_stocks(db_path=self.db)
+        self.assertEqual(back["updated_at"].tolist()[0], pd.Timestamp("2026-12-24 16:15"))
+        self.assertTrue(pd.isna(back["updated_at"].tolist()[1]))
+        self.assertEqual(back["mixed"].tolist(), ["3", "text", "1.5"])  # mixed text and numbers: text
+        self.assertEqual(back["numbers"].dtype, "float64")
+        self.assertEqual(back["numbers"].tolist()[::2], [3.0, 2472.3])
+
     def test_writing_again_replaces_the_table(self):
         store.write_stocks(sample_stocks(), db_path=self.db)
         smaller = sample_stocks().iloc[:1].drop(columns=["volume"])
@@ -115,6 +130,130 @@ class TestExport(StoreTest):
             self.assertEqual(book.sheet_names, ["Sheet1", "Swings"])
             self.assertEqual(list(pd.read_excel(book, sheet_name=0).columns), list(sample_stocks().columns))
             self.assertEqual(len(pd.read_excel(book, sheet_name="Swings")), 2)
+
+
+def write_workbook(path: Path, sheets: dict) -> None:
+    with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        for name, df in sheets.items():
+            df.to_excel(writer, sheet_name=name, index=False)
+
+
+class TestImportWorkbook(StoreTest):
+    def setUp(self):
+        super().setUp()
+        self.book = self.folder / "processed_data.xlsx"
+        self.backup = self.folder / "processed_data.imported.xlsx"
+
+    def run_import(self):
+        store.import_workbook_once(workbook=self.book, db_path=self.db)
+
+    def test_import_copies_and_renames(self):
+        stale = sample_swings().iloc[:1].assign(**{"Swing Price": [1.0]})
+        write_workbook(self.book, {"Sheet1": sample_stocks(), "Swings_5": stale, "Swings": sample_swings()})
+        self.run_import()
+        stocks = store.read_stocks(db_path=self.db)
+        self.assertEqual(stocks["symbol"].tolist(), ["TCS.NS", "ITC.NS"])
+        self.assertEqual(stocks["Classic Breakout"].tolist(), [True, False])
+        self.assertEqual(store.read_swings(db_path=self.db)["Swing Price"].tolist(), [3600.0, 3400.0])
+        self.assertFalse(self.book.exists())
+        self.assertTrue(self.backup.exists())
+
+    def test_import_takes_swings_n_when_there_is_no_swings_sheet(self):
+        write_workbook(self.book, {"Sheet1": sample_stocks(), "Swings_5": sample_swings()})
+        self.run_import()
+        self.assertEqual(len(store.read_swings(db_path=self.db)), 2)
+
+    def test_a_workbook_with_no_swing_sheet(self):
+        write_workbook(self.book, {"Sheet1": sample_stocks()})
+        self.run_import()
+        self.assertTrue(store.has_results(db_path=self.db))
+        self.assertTrue(store.read_swings(db_path=self.db).empty)
+
+    def test_a_failed_copy_keeps_nothing_and_leaves_the_file(self):
+        self.book.write_bytes(b"not a workbook")
+        self.run_import()
+        self.assertFalse(store.has_results(db_path=self.db))
+        self.assertEqual(self.book.read_bytes(), b"not a workbook")
+        self.assertFalse(self.backup.exists())
+
+    def test_a_failed_rename_keeps_the_data_and_retries_only_the_rename(self):
+        write_workbook(self.book, {"Sheet1": sample_stocks(), "Swings": sample_swings()})
+        real_rename = Path.rename
+        calls = {"n": 0}
+
+        def rename_once_fails(path, target):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise PermissionError("open in Excel")
+            return real_rename(path, target)
+
+        with patch.object(Path, "rename", rename_once_fails):
+            self.run_import()
+            self.assertTrue(store.has_results(db_path=self.db))
+            self.assertTrue(self.book.exists())
+            with patch.object(store, "write_stocks", side_effect=AssertionError("copied twice")):
+                self.run_import()
+        self.assertFalse(self.book.exists())
+        self.assertTrue(self.backup.exists())
+
+    def test_nothing_to_import(self):
+        self.run_import()
+        self.assertFalse(store.has_results(db_path=self.db))
+
+    def test_import_skips_when_results_exist(self):
+        store.write_stocks(sample_stocks().iloc[:1], db_path=self.db)
+        write_workbook(self.book, {"Sheet1": sample_stocks()})
+        self.run_import()
+        self.assertEqual(len(store.read_stocks(db_path=self.db)), 1)
+        self.assertTrue(self.book.exists(), "a workbook that was not imported is left alone")
+
+    def test_an_older_backup_is_not_overwritten(self):
+        self.backup.write_bytes(b"older backup")
+        write_workbook(self.book, {"Sheet1": sample_stocks()})
+        self.run_import()
+        self.assertEqual(self.backup.read_bytes(), b"older backup")
+        self.assertFalse(self.book.exists())
+        self.assertEqual(len(list(self.folder.glob("processed_data.imported*.xlsx"))), 2)
+
+
+class TestRunsImportFirst(StoreTest):
+    def test_a_run_imports_the_workbook_before_it_starts(self):
+        from src import config, database, history
+
+        book = self.folder / "processed_data.xlsx"
+        write_workbook(book, {"Sheet1": sample_stocks()})
+        seen = {}
+        with patch.object(database, "DB_PATH", self.db), patch.object(config, "PROCESS_DATA_FILE_PATH", book):
+            with history.recorded_run("F-Scores", "schedule") as run:
+                seen["had_results"] = store.has_results()
+                run["summary"] = "test"
+        self.assertTrue(seen["had_results"])
+        self.assertFalse(book.exists())
+
+
+class TestOldDatabase(StoreTest):
+    def make(self, rows: int) -> Path:
+        path = self.folder / "equity.db"
+        conn = sqlite3.connect(path)
+        conn.execute("CREATE TABLE processed_data (symbol TEXT)")
+        conn.execute("CREATE TABLE swings (symbol TEXT)")
+        conn.executemany("INSERT INTO processed_data VALUES (?)", [("A",)] * rows)
+        conn.commit()
+        conn.close()
+        return path
+
+    def test_an_empty_old_database_is_removed(self):
+        path = self.make(0)
+        self.assertTrue(store.remove_empty_old_database(path))
+        self.assertFalse(path.exists())
+
+    def test_one_with_rows_is_kept(self):
+        path = self.make(1)
+        self.assertFalse(store.remove_empty_old_database(path))
+        self.assertTrue(path.exists())
+
+    def test_none_there(self):
+        self.assertFalse(store.remove_empty_old_database(self.folder / "equity.db"))
 
 
 if __name__ == "__main__":

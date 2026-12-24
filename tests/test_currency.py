@@ -9,7 +9,11 @@ import pandas as pd
 
 from src import currency, pipeline, results, settings, views
 from src.models import EquityTicker
-from src.utils import safe_write_excel
+from tests.helpers import (
+    read_results,
+    temp_store,
+    write_results,
+)
 
 
 class TestCurrency(unittest.TestCase):
@@ -111,7 +115,7 @@ class TestRupeeCutoff(unittest.TestCase):
     def score(self, rate):
         with tempfile.TemporaryDirectory() as tmp:
             xlsx = Path(tmp) / "processed.xlsx"
-            safe_write_excel(pd.DataFrame({
+            write_results(pd.DataFrame({
                 "symbol": ["BIG.NS", "AAPL", "SMALL"], "market_capitalization": [2000, 30, 5],
                 "currency": ["INR", "USD", None],
             }), xlsx)
@@ -122,12 +126,12 @@ class TestRupeeCutoff(unittest.TestCase):
                     scored.append(symbol)
                     self.f_score, self.standard_score, self.signals, self.details, self.status = 50.0, 5, {}, {}, "ok"
 
-            with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", xlsx), \
+            with temp_store(xlsx), \
                     patch.dict(settings._run_values, {"mcap_cutoff": 1000}), \
                     patch.object(pipeline, "FundamentalAnalysis", FakeAnalysis), \
                     patch.object(currency, "_fetch_rate", side_effect=rate):
                 pipeline.calculate_f1_scores()
-                status = pd.read_excel(xlsx).set_index("symbol")["F-Score Status"]
+                status = read_results(xlsx).set_index("symbol")["F-Score Status"]
         return scored, status
 
     def test_other_currencies_are_converted_to_rupees(self):

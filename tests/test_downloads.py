@@ -18,7 +18,10 @@ from src.models import (
     call_yahoo,
     prefetch_prices,
 )
-from src.utils import safe_write_excel
+from tests.helpers import (
+    temp_store,
+    write_results,
+)
 
 
 class Quiet(unittest.TestCase):
@@ -70,7 +73,7 @@ class TestRetries(Quiet):
         csv.write_text("SYMBOL\nTCS\nINFY\n", encoding="utf-8")
         failures = {}
         with patch("src.models.yf.Ticker") as yahoo, \
-                patch.object(pipeline, "PROCESS_DATA_FILE_PATH", self.folder / "p.xlsx"):
+                temp_store(self.folder / "p.xlsx"):
             yahoo.return_value.get_info.side_effect = YFRateLimitError()
             with self.assertRaises(YahooRateLimited):
                 pipeline.gather_equity_info(str(csv), failures=failures)
@@ -79,17 +82,17 @@ class TestRetries(Quiet):
 
     def test_scoring_and_scans_stop_too(self):
         xlsx = self.folder / "p.xlsx"
-        safe_write_excel(pd.DataFrame({
+        write_results(pd.DataFrame({
             "symbol": ["TCS.NS"], "market_capitalization": [1e13], "sector": ["Technology"],
             "industry": ["IT Services"], "F-Score": [5],
         }), xlsx)
         limited = patch.object(FundamentalAnalysis, "_fetch_financial_data",
                                staticmethod(MagicMock(side_effect=YahooRateLimited("limited"))))
-        with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", xlsx), limited:
+        with temp_store(xlsx), limited:
             with self.assertRaises(YahooRateLimited):
                 pipeline.calculate_f1_scores()
         prices = patch.object(EquityTicker, "get_historical_data", MagicMock(side_effect=YahooRateLimited("limited")))
-        with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", xlsx), prices:
+        with temp_store(xlsx), prices:
             with self.assertRaises(YahooRateLimited):
                 pipeline.scan_breakouts()
             with self.assertRaises(YahooRateLimited):

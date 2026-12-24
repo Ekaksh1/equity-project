@@ -9,7 +9,11 @@ import pandas as pd
 
 from src import pipeline, settings
 from src.models import EquityTicker
-from src.utils import safe_read_excel, safe_write_excel
+from tests.helpers import (
+    read_results,
+    temp_store,
+    write_results,
+)
 
 
 def _fake_fetch(self):
@@ -26,7 +30,7 @@ class TestGatherRefresh(unittest.TestCase):
         self.csv = Path(self.tmp.name) / "symbols.csv"
         self.csv.write_text("symbol\nOLD.NS\nFRESH.NS\nNEW.NS\n", encoding="utf-8")
         now = pd.Timestamp.now()
-        safe_write_excel(pd.DataFrame({
+        write_results(pd.DataFrame({
             "symbol": ["OLD.NS", "FRESH.NS"],
             "name": ["Old name", "Fresh name"],
             "market_capitalization": [1, 2],
@@ -39,10 +43,10 @@ class TestGatherRefresh(unittest.TestCase):
         self.tmp.cleanup()
 
     def _run(self, fetch=_fake_fetch):
-        with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", self.xlsx), \
+        with temp_store(self.xlsx), \
                 patch.object(EquityTicker, "_fetch_data", fetch):
             count = pipeline.gather_equity_info(self.csv, max_age_hours=24)
-        return count, safe_read_excel(self.xlsx).set_index("symbol")
+        return count, read_results(self.xlsx).set_index("symbol")
 
     def test_refreshes_stale_adds_new_keeps_fresh(self):
         count, out = self._run()
@@ -65,7 +69,7 @@ class TestF1Cutoff(unittest.TestCase):
     def test_default_cutoff_comes_from_the_settings(self):
         with tempfile.TemporaryDirectory() as tmp:
             xlsx = Path(tmp) / "processed.xlsx"
-            safe_write_excel(pd.DataFrame({
+            write_results(pd.DataFrame({
                 "symbol": ["BIG.NS", "SMALL.NS"], "market_capitalization": [2000, 500],
             }), xlsx)
             scored = []
@@ -75,7 +79,7 @@ class TestF1Cutoff(unittest.TestCase):
                     scored.append(symbol)
                     self.f_score, self.standard_score, self.signals, self.details, self.status = 50.0, 5, {}, {}, "ok"
 
-            with patch.object(pipeline, "PROCESS_DATA_FILE_PATH", xlsx), \
+            with temp_store(xlsx), \
                     patch.dict(settings._run_values, {"mcap_cutoff": 1000}), \
                     patch.object(pipeline, "FundamentalAnalysis", FakeAnalysis):
                 self.assertEqual(pipeline.calculate_f1_scores(), 1)

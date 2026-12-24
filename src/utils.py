@@ -7,7 +7,7 @@ import time
 import zipfile
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Generator, Optional, Union
+from typing import Any, Generator, Optional, Union
 
 import pandas as pd
 
@@ -68,10 +68,8 @@ def safe_write_excel(
     file_path: Union[str, Path],
     sheet_name: str = "Sheet1",
     replace_file: bool = False,
-    drop_sheets: Optional[Callable[[str], bool]] = None,
     **kwargs,
 ) -> Path:
-    """Write ``df`` as one sheet; with ``drop_sheets``, other sheets it matches are removed."""
     output_path = Path(file_path)
     ensure_directory(output_path.parent)
     kwargs.setdefault("index", False)
@@ -89,11 +87,6 @@ def safe_write_excel(
                 logger.warning(f"{output_path.name} is not a valid workbook; writing a new one")
         with pd.ExcelWriter(temp_path, engine="openpyxl", **mode) as writer:
             df.to_excel(writer, sheet_name=sheet_name, **kwargs)
-            if drop_sheets:
-                for name in list(writer.book.sheetnames):
-                    if name != sheet_name and drop_sheets(name):
-                        del writer.book[name]
-                        logger.info(f"Removed old sheet {name} from {output_path.name}")
         _replace_file(temp_path, output_path)
     finally:
         temp_path.unlink(missing_ok=True)

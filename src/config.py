@@ -46,7 +46,6 @@ LOG_FILE_PATH: Path = (LOGS_DIR / "equity_analysis.log").absolute()
 
 # The breakout scan looks at stocks with this F-Score (0-9) or more; it skips Weak ones (0-3).
 F1_THRESHOLD: float = 4.0
-SWING_SHEET = "Swings"  # older workbooks named it Swings_<window>, such as Swings_5
 # Checks passed, 0-9, as Piotroski (2000) scores them. This is the score the pages show.
 F_SCORE_COLUMN: str = "F-Score"
 # The older 50/30/20 weighted score (0-100), kept in the data and downloads for comparison.

@@ -4,7 +4,7 @@ from fastapi import Request
 from fastapi.responses import RedirectResponse
 from nicegui import app, ui
 
-from src import history, theme
+from src import history, store, theme
 from src.config import FILE_DIR, PROCESS_DATA_FILE_PATH, get_logger
 from src.pages.performance import performance_page
 from src.pages.settings import settings_page
@@ -45,10 +45,15 @@ def run_app(**kwargs):
     FILE_DIR.mkdir(parents=True, exist_ok=True)
     Path(PROCESS_DATA_FILE_PATH).parent.mkdir(parents=True, exist_ok=True)
     cleanup_old_uploads(FILE_DIR)
-    try:
-        history.import_workbook_once()
-    except Exception as e:
-        logger.error(f"Could not start the run history: {e}")
+    for start, problem in (
+        (store.import_workbook_once, "Could not move the old workbook into the database"),
+        (history.import_workbook_once, "Could not start the run history"),
+        (store.remove_empty_old_database, "Could not delete the old, empty equity.db"),
+    ):
+        try:
+            start()
+        except Exception as e:
+            logger.error(f"{problem}: {e}")
 
     register_pages()
 

@@ -8,10 +8,11 @@ from typing import Any, Callable, Iterable, Iterator, Optional, Union
 import pandas as pd
 from tqdm import tqdm
 
-from src import history, settings
+from src import history, settings, store
 from src.config import (
     BREAKOUT_DATE_COLUMN_TEMPLATE,
     BREAKOUT_TYPE_COLUMN_TEMPLATE,
+    DATA_DIR,
     F_SCORE_COLUMN,
     F_SCORE_DETAILS_COLUMN,
     F_SCORE_NOT_APPLICABLE,
@@ -20,8 +21,6 @@ from src.config import (
     INFO_MAX_AGE_HOURS,
     LEGACY_SCORE_COLUMN,
     PIOTROSKI_F1_SCORE_DATE_COLUMN,
-    PROCESS_DATA_FILE_PATH,
-    SWING_SHEET,
     WEIGHTED_SCORE_COLUMN,
     get_current_csv_file,
     get_logger,
@@ -39,11 +38,8 @@ from src.models import (
 )
 from src.utils import (
     normalize_stock_symbol,
-    safe_append_to_excel,
     safe_file_operation,
     safe_read_csv,
-    safe_read_excel,
-    safe_write_excel,
     validate_csv_structure,
     validate_stock_symbol,
 )
@@ -108,7 +104,7 @@ def _track(items: Iterable, desc: str, label: Callable[[Any], str] = str) -> Ite
 
 
 def _lock_path() -> Path:
-    return Path(PROCESS_DATA_FILE_PATH).parent / ".run.lock"
+    return Path(DATA_DIR) / ".run.lock"
 
 
 def run_lock_held() -> bool:
@@ -203,11 +199,10 @@ def gather_equity_info(
     normalized_symbols = list(dict.fromkeys(s for s in (normalize_stock_symbol(raw) for raw in raw_symbols) if s))
 
     existing_df = pd.DataFrame()
-    if PROCESS_DATA_FILE_PATH.exists():
-        try:
-            existing_df = safe_read_excel(PROCESS_DATA_FILE_PATH)
-        except Exception as e:
-            logger.warning(f"Could not read {PROCESS_DATA_FILE_PATH}, starting fresh: {e}")
+    try:
+        existing_df = store.read_stocks()
+    except Exception as e:
+        logger.warning(f"Could not read the saved results, starting fresh: {e}")
     if "symbol" in existing_df.columns:
         existing_df["symbol"] = existing_df["symbol"].astype(str).map(normalize_stock_symbol)
         existing_df = existing_df.drop_duplicates(subset="symbol", keep="last")
@@ -257,7 +252,7 @@ def gather_equity_info(
         logger.warning(f"Could not fetch {len(failures)} symbols (will retry next run): {failures}")
     if not results:
         if dropped:
-            safe_write_excel(existing_df, PROCESS_DATA_FILE_PATH)
+            store.write_stocks(existing_df)
         return 0
 
     fetched = pd.DataFrame(results).set_index("symbol")
@@ -275,7 +270,7 @@ def gather_equity_info(
         combined = pd.concat([combined, new_rows]).reset_index()
         combined = combined.rename(columns={"index": "symbol"})
         logger.info(f"Refreshed {len(refreshed)} symbols, added {len(new_rows)} new")
-    safe_write_excel(combined, PROCESS_DATA_FILE_PATH)
+    store.write_stocks(combined)
     return len(results)
 
 
@@ -287,9 +282,9 @@ def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
     """
     if mcap_threshold is None:
         mcap_threshold = settings.current().mcap_cutoff
-    if not PROCESS_DATA_FILE_PATH.exists():
-        raise FileNotFoundError("No processed data file. Run gather_equity_info first.")
-    df = with_standard_scores(safe_read_excel(PROCESS_DATA_FILE_PATH))
+    if not store.has_results():
+        raise FileNotFoundError("No results yet. Run gather_equity_info (Company info) first.")
+    df = with_standard_scores(store.read_stocks())
     df["market_capitalization"] = pd.to_numeric(df.get("market_capitalization", pd.Series(dtype=float)), errors="coerce")
 
     signal_cols = {name: F_SCORE_SIGNAL_COLUMN_TEMPLATE.format(signal=name) for name in SIGNALS}
@@ -343,7 +338,7 @@ def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
 
     if scored == 0:
         logger.warning(f"No stocks were scored. Reasons: {df[F_SCORE_STATUS_COLUMN].value_counts().to_dict()}")
-    safe_write_excel(df, PROCESS_DATA_FILE_PATH)
+    store.write_stocks(df)
     return scored
 
 
@@ -382,9 +377,9 @@ def scan_breakouts(lower_window: Optional[int] = None, upper_window: Optional[in
     lower_window = scan.fast_window if lower_window is None else lower_window
     upper_window = scan.slow_window if upper_window is None else upper_window
     cutoff = scan.f_score_cutoff
-    if not PROCESS_DATA_FILE_PATH.exists():
-        raise FileNotFoundError("No processed data file. Run gather_equity_info first.")
-    df = safe_read_excel(PROCESS_DATA_FILE_PATH)
+    if not store.has_results():
+        raise FileNotFoundError("No results yet. Run gather_equity_info (Company info) first.")
+    df = store.read_stocks()
     if not {F_SCORE_COLUMN, WEIGHTED_SCORE_COLUMN, LEGACY_SCORE_COLUMN} & set(df.columns):
         raise ValueError("F1 scores not calculated. Run calculate_f1_scores first.")
     df = with_standard_scores(df)
@@ -417,15 +412,15 @@ def scan_breakouts(lower_window: Optional[int] = None, upper_window: Optional[in
 
     df[breakout_col] = df["symbol"].isin(list(breakouts))
     df[breakout_date_col] = pd.to_datetime(df["symbol"].map(breakouts))
-    safe_write_excel(df, PROCESS_DATA_FILE_PATH)
+    store.write_stocks(df)
     return len(breakouts)
 
 
 def scan_swings(window: Optional[int] = None) -> int:
     window = settings.current().swing_window if window is None else window
-    if not PROCESS_DATA_FILE_PATH.exists():
-        raise FileNotFoundError("No processed data file. Run gather_equity_info first.")
-    df = safe_read_excel(PROCESS_DATA_FILE_PATH)
+    if not store.has_results():
+        raise FileNotFoundError("No results yet. Run gather_equity_info (Company info) first.")
+    df = store.read_stocks()
     symbols = df["symbol"].dropna().astype(str).tolist()
     if not symbols:
         return 0
@@ -462,10 +457,7 @@ def scan_swings(window: Optional[int] = None) -> int:
 
     # Written even when empty, so levels from an earlier scan never linger.
     results.sort(key=lambda x: (x[0], pd.to_datetime(x[1])))
-    swing_df = pd.DataFrame(results, columns=["symbol", "Date", "Swing Type", "Swing Price"])
-    # Older versions named the sheet after the window (Swings_5); drop those so downloads hold one.
-    safe_append_to_excel(swing_df, PROCESS_DATA_FILE_PATH, sheet_name=SWING_SHEET,
-                         drop_sheets=lambda name: name.startswith(f"{SWING_SHEET}_"))
+    store.write_swings(pd.DataFrame(results, columns=store.SWING_COLUMNS))
     return len(results)
 
 
@@ -482,7 +474,7 @@ def run_full_pipeline(csv_file_path: Optional[Union[str, Path]] = None, source: 
         run["failures"] = failures  # same dict, so a failed run keeps them too
         def company_info() -> int:
             count = gather_equity_info(str(csv_path), failures=failures)
-            if failures and not PROCESS_DATA_FILE_PATH.exists():
+            if failures and not store.has_results():
                 symbol, reason = next(iter(failures.items()))
                 raise RuntimeError(f"No symbols could be fetched ({len(failures)} failed, e.g. {symbol}: {reason})")
             return count

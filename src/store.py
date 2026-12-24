@@ -6,13 +6,14 @@ in one transaction, so a page never sees half-written results. Excel exists only
 
 import json
 import sqlite3
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Optional, Union
 
 import pandas as pd
 
-from src import database
+from src import config, database
 from src.config import get_logger
 
 logger = get_logger(__name__)
@@ -20,6 +21,7 @@ logger = get_logger(__name__)
 STOCKS_TABLE = "current_stocks"
 SWINGS_TABLE = "current_swings"
 SWING_COLUMNS = ["symbol", "Date", "Swing Type", "Swing Price"]
+IMPORTED_KEY = "workbook_imported"  # meta: the old workbook's results were copied in
 PathLike = Optional[Union[str, Path]]
 
 
@@ -44,7 +46,25 @@ def _kind(series: pd.Series) -> str:
     values = series.dropna()
     if len(values) and values.map(lambda v: isinstance(v, bool)).all():
         return "bool or empty"
+    if len(values) and values.map(lambda v: isinstance(v, (pd.Timestamp, datetime))).all():
+        return "datetime"
+    if len(values) and values.map(lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+                                  or (hasattr(v, "dtype") and v.dtype.kind in "iuf")).all():
+        return "float"
     return "text"
+
+
+def _plain(value: object) -> object:
+    """A value SQLite can store: dates as ISO text, numpy numbers as Python numbers."""
+    if value is None or (not isinstance(value, (str, bytes)) and pd.isna(value)):
+        return None
+    if isinstance(value, (pd.Timestamp, datetime)):
+        return value.isoformat(sep=" ")
+    if hasattr(value, "item"):  # numpy scalars
+        return value.item()
+    if isinstance(value, (str, int, float, bytes)):
+        return value
+    return str(value)
 
 
 def _restore(df: pd.DataFrame, kinds: dict[str, str]) -> pd.DataFrame:
@@ -77,6 +97,10 @@ def _write(df: pd.DataFrame, table: str, db_path: PathLike) -> None:
     for column, kind in kinds.items():
         if kind == "bool or empty":
             frame[column] = frame[column].map(lambda v: None if pd.isna(v) else int(bool(v)))
+        elif kind == "float" and frame[column].dtype == object:
+            frame[column] = pd.to_numeric(frame[column], errors="coerce").astype("float64")
+        elif frame[column].dtype == object:
+            frame[column] = frame[column].map(_plain).astype(object)
     with database.get_connection(db_path) as conn:
         _ensure_meta(conn)
         # to_sql commits on its own, so the rows go into a side table first...
@@ -149,3 +173,86 @@ def export_workbook(db_path: PathLike = None) -> bytes:
         read_stocks(db_path).to_excel(writer, sheet_name="Sheet1", index=False)
         read_swings(db_path).to_excel(writer, sheet_name="Swings", index=False)
     return buffer.getvalue()
+
+
+# ----- the one-time move from the old workbook -----
+
+def _meta(key: str, db_path: PathLike) -> Optional[str]:
+    with database.get_connection(db_path) as conn:
+        _ensure_meta(conn)
+        row = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else None
+
+
+def imported_at(db_path: PathLike = None) -> Optional[str]:
+    """When the old workbook was last saved, if its results were copied in (ISO time)."""
+    value = _meta(IMPORTED_KEY, db_path)
+    return json.loads(value).get("saved_at") if value else None
+
+
+def _read_workbook(path: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    with pd.ExcelFile(path) as book:
+        stocks = pd.read_excel(book, sheet_name=0)
+        names = [str(n) for n in book.sheet_names]
+        sheet = "Swings" if "Swings" in names else next((n for n in names if n.startswith("Swings_")), None)
+        swings = pd.read_excel(book, sheet_name=sheet) if sheet else pd.DataFrame(columns=SWING_COLUMNS)
+    return stocks, swings
+
+
+def _backup_name(path: Path) -> Path:
+    backup = path.with_name(f"{path.stem}.imported{path.suffix}")
+    if backup.exists():  # never overwrite an earlier backup
+        backup = path.with_name(f"{path.stem}.imported {datetime.now():%Y%m%d_%H%M%S}{path.suffix}")
+    return backup
+
+
+def import_workbook_once(workbook: PathLike = None, db_path: PathLike = None) -> None:
+    """Copy the old workbook's results in, once, then rename the file so it is kept as a backup.
+
+    A failed copy keeps nothing and leaves the file; the next start tries again. A failed
+    rename (the file open in Excel) keeps the copied results and only retries the rename.
+    """
+    path = Path(workbook) if workbook else Path(config.PROCESS_DATA_FILE_PATH)
+    if not path.exists():
+        return
+    if _meta(IMPORTED_KEY, db_path) is None:
+        if has_results(db_path):
+            return  # results came from runs; this workbook is not ours to move
+        try:
+            stocks, swings = _read_workbook(path)
+            saved = datetime.fromtimestamp(path.stat().st_mtime).isoformat(timespec="seconds")
+            write_swings(swings, db_path)
+            write_stocks(stocks, db_path)
+        except Exception as e:
+            logger.error(f"Could not copy {path.name} into the database; will try again: {e}")
+            clear(db_path)
+            return
+        with database.get_connection(db_path) as conn:
+            conn.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)",
+                         (IMPORTED_KEY, json.dumps({"saved_at": saved, "file": path.name})))
+        logger.info(f"Copied {len(stocks)} stocks and {len(swings)} swing levels from {path.name}")
+    backup = _backup_name(path)
+    try:
+        path.rename(backup)
+        logger.info(f"Kept the old workbook as {backup.name}")
+    except OSError as e:
+        logger.warning(f"Could not rename {path.name} (is it open in Excel?); will try again: {e}")
+
+
+def remove_empty_old_database(path: PathLike = None) -> bool:
+    """Delete data/equity.db, left by an old version, if none of its tables hold a row."""
+    old = Path(path) if path else config.DATA_DIR / "equity.db"
+    if not old.exists():
+        return False
+    conn = sqlite3.connect(old)
+    try:
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        rows = sum(conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]
+                   for t in tables if t != "sqlite_sequence")
+    finally:
+        conn.close()
+    if rows:
+        return False
+    old.unlink()
+    logger.info(f"Deleted the empty, unused {old.name}")
+    return True

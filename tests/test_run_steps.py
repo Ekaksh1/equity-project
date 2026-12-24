@@ -7,8 +7,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pandas as pd
+
 from src import pipeline, runner, views
 from src.runner import LogLine, RunState, StepState
+from tests.helpers import use_temp_store, write_results
 
 log = logging.getLogger("src.pipeline")
 
@@ -33,7 +36,6 @@ class FakeSteps(unittest.TestCase):
             return run
 
         for name, value in (
-            ("PROCESS_DATA_FILE_PATH", folder / "p.xlsx"),
             ("gather_equity_info", step(0, 3)),
             ("calculate_f1_scores", step(1, 2)),
             ("scan_breakouts", step(2, 1)),
@@ -43,7 +45,8 @@ class FakeSteps(unittest.TestCase):
             p = patch.object(pipeline, name, value)
             p.start()
             self.addCleanup(p.stop)
-        (folder / "p.xlsx").write_bytes(b"")  # so step 0's 'nothing fetched' check passes
+        use_temp_store(self, folder)
+        write_results(pd.DataFrame({"symbol": ["A.NS"]}), folder)  # so step 0's 'nothing fetched' check passes
 
 
 class TestPipelineStepEvents(FakeSteps):
