@@ -27,6 +27,7 @@ SETTING_OPTIONS = {
     "fast_window": ("fast_window", 1),
     "slow_window": ("slow_window", 1),
     "swing_window": ("swing_window", 1),
+    "volume_floor_crore": ("volume_floor", 1e7),  # crore to rupees
 }
 
 
@@ -57,10 +58,12 @@ def build_parser() -> argparse.ArgumentParser:
         "scan settings", "Each applies to this run only; add --save-settings to keep them for every run.")
     scan.add_argument("--fscore-cutoff", type=float, metavar="N", help="F-Score the breakout scan needs, 0-9 (default 4)")
     scan.add_argument("--mcap-cutoff-crore", type=float, metavar="CR",
-                      help="Market cap a stock needs to be scored, in crore rupees (default 5000)")
+                      help="Market cap a stock needs to be scored, in crore rupees (default 1000)")
     scan.add_argument("--fast-window", type=float, metavar="DAYS", help="Fast moving average, 5-100 days (default 20)")
     scan.add_argument("--slow-window", type=float, metavar="DAYS", help="Slow moving average, 10-250 days (default 50)")
     scan.add_argument("--swing-window", type=float, metavar="DAYS", help="Days each side of a swing, 2-20 (default 5)")
+    scan.add_argument("--volume-floor-crore", type=float, metavar="CR",
+                      help="Average daily traded value below which a stock is thin, in crore (default 5; 0 turns it off)")
     scan.add_argument("--save-settings", action="store_true", help="Save the scan settings given for every later run")
     return parser
 

@@ -255,6 +255,7 @@ SCAN_FIELDS = (  # name, label, shown as (rupees are shown in crore), step
     ("fast_window", "Fast moving average (days)", 1, 1),
     ("slow_window", "Slow moving average (days)", 1, 1),
     ("swing_window", "Swing window (days)", 1, 1),
+    ("volume_floor", "Volume floor (₹ crore a day)", 1e7, 1),
 )
 SOURCE_TEXT = {"default": "Default", "saved": "Saved", "environment": "Set by an environment variable",
                "command line": "Set on the command line"}

@@ -19,7 +19,7 @@ from src.models import SIGNALS, with_standard_scores
 
 NUMBER_COLUMNS = [
     "current_price", "previous_close", "market_capitalization", "pe_ratio", "dividend_yield", "beta", F_SCORE_COLUMN,
-    WEIGHTED_SCORE_COLUMN, "price_to_book",
+    WEIGHTED_SCORE_COLUMN, "price_to_book", "avg_traded_value",
 ]
 TEXT_COLUMNS = ["symbol", "name", "sector", "industry", F_SCORE_STATUS_COLUMN, "currency"]
 
@@ -40,6 +40,7 @@ def load_results() -> tuple[pd.DataFrame, pd.DataFrame]:
         if col not in df.columns:
             df[col] = None
     df["breakout"] = df["Classic Breakout"].eq(True)
+    df["thin"] = df["thin"].eq(True) if "thin" in df.columns else False
     df["value"] = cheapest_fifth(df["price_to_book"])
     # The scan keeps only lows below and highs above the last price, so the nearest are these.
     lows = swings[swings["Swing Type"] == "swing_low"].groupby("symbol")["Swing Price"].max()

@@ -19,14 +19,14 @@ from tests.helpers import (
 def _breakout_history() -> pd.DataFrame:
     """Uptrend, short dip below EMA20, then a high-volume close above the recent high."""
     close = list(np.linspace(100, 180, 95)) + [150, 150, 150, 150, 200]
-    volume = [1000] * 99 + [5000]
+    volume = [1_000_000] * 99 + [5_000_000]  # over ₹10 crore a day: above the volume floor
     idx = pd.date_range("2026-01-01", periods=len(close), freq="D")
     return pd.DataFrame({"Close": close, "High": close, "Low": close, "Volume": volume}, index=idx)
 
 
 def _flat_history() -> pd.DataFrame:
     idx = pd.date_range("2026-01-01", periods=100, freq="D")
-    return pd.DataFrame({"Close": 100.0, "High": 100.0, "Low": 100.0, "Volume": 1000}, index=idx)
+    return pd.DataFrame({"Close": 100.0, "High": 100.0, "Low": 100.0, "Volume": 1_000_000}, index=idx)
 
 
 

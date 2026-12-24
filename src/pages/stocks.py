@@ -182,8 +182,7 @@ class _StocksView:
                     "flat no-caps dense").classes("chip" + (" chip-on" if chip == self.chip else ""))
         visible = self.shown()
         self.table.rows = stock_rows(visible, self.watched, self.selected)
-        breakouts = int(visible["breakout"].sum()) if not visible.empty else 0
-        self.count.set_text(f"{len(visible)} of {len(self.df)} stocks, {breakouts} breakout{'s' * (breakouts != 1)}")
+        self.count.set_text(views.count_text(visible, self.df, self.chip))
         self.score_label.set_text(f"F-Score {self.min_score.value:g} or more" if self.min_score.value else "Any F-Score")
 
     # ----- charts -----
@@ -298,6 +297,7 @@ def _figures(stock: pd.Series, symbol: str) -> None:
         ("P/E", plain(stock.get("pe_ratio"))),
         ("P/B", pb_text),
         ("Dividend yield", plain(stock.get("dividend_yield"), "%")),
+        ("Traded value", views.traded_value_text(stock.get("avg_traded_value"), stock.get("thin"))),
         ("Beta", plain(stock.get("beta"))),
         ("Support", price(stock.get("support"))),
         ("Resistance", price(stock.get("resistance"))),

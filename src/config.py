@@ -64,9 +64,10 @@ BREAKOUT_TYPE_COLUMN_TEMPLATE: str = "{breakout_type}"
 BREAKOUT_DATE_COLUMN_TEMPLATE: str = "{breakout_type} Date"
 BREAKOUT_TYPE_COLUMN: str = "breakout_type"
 BREAKOUT_DATE_COLUMN: str = "breakout_date"
-# Step 1 only scores stocks above this market cap, in rupees: 50e9 is ₹5,000 crore.
+# Step 1 only scores stocks above this market cap, in rupees: 10e9 is ₹1,000 crore. Low, so
+# smaller Nifty 500 companies are scored; the volume floor keeps thin ones out of the scan.
 # Market caps in other currencies are converted with Yahoo's rate (src/currency.py).
-F1_MCAP_THRESHOLD: float = env_number("F1_MCAP_THRESHOLD", 50e9, low=0)
+F1_MCAP_THRESHOLD: float = env_number("F1_MCAP_THRESHOLD", 10e9, low=0)
 # Step 0 re-fetches company info for rows whose updated_at is older than this.
 # Added to symbols written without an exchange, e.g. RELIANCE -> RELIANCE.NS. Set it to an
 # empty string to leave such symbols alone. Write US stocks as AAPL.US either way.

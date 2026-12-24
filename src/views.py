@@ -16,7 +16,7 @@ from src.results import day_change, signal_rows
 from src.runner import LogLine, RunState
 
 STRONG, WEAK = 7, 4  # verdict bands on the 0-9 F-Score: 7-9 strong, 4-6 mixed, 0-3 weak
-CHIPS = ("all", "breakouts", "strong", "value", "watching")
+CHIPS = ("all", "breakouts", "strong", "value", "watching", "thin")
 MAX_SCORE = 9
 
 
@@ -26,7 +26,7 @@ def score_bar_percent(score: float) -> float:
 
 
 CHIP_LABELS = {"all": "All", "breakouts": "Breakouts", "strong": "F-Score 7+", "value": "Value",
-               "watching": "Watching"}
+               "watching": "Watching", "thin": "Thin trading"}
 MINUS = "\u2212"
 _DAY_FIRST = re.compile(r"^\d{1,2}[-/.]\d{1,2}[-/.]\d{4}")
 
@@ -105,20 +105,47 @@ def grouped_checks(rows: list[tuple[str, str, str]]) -> dict[str, list[tuple[str
 
 
 def chip_filter(df: pd.DataFrame, chip: str, watched: set[str]) -> pd.DataFrame:
-    """The rows one quick filter keeps. An unknown chip keeps everything."""
-    if df.empty or chip not in CHIPS or chip == "all":
+    """The rows one quick filter keeps. An unknown chip keeps everything.
+
+    Thin stocks (trading below the volume floor) show only under their own chip, and under
+    Watching, since a watched stock was chosen on purpose.
+    """
+    thin = df["thin"].eq(True) if "thin" in df.columns else pd.Series(False, index=df.index)
+    if chip == "thin":
+        return df[thin]
+    if df.empty or chip not in CHIPS:
+        return df
+    if chip == "watching":
+        return df[df["symbol"].isin(watched)]
+    df = df[~thin]
+    if chip == "all":
         return df
     if chip == "breakouts":
         return df[df["breakout"].eq(True)]
     if chip == "strong":
         return df[pd.to_numeric(df[F_SCORE_COLUMN], errors="coerce") >= STRONG]
-    if chip == "value":
-        return df[df["value"].eq(True)] if "value" in df.columns else df.iloc[0:0]
-    return df[df["symbol"].isin(watched)]
+    return df[df["value"].eq(True)] if "value" in df.columns else df.iloc[0:0]
 
 
 def chip_counts(df: pd.DataFrame, watched: set[str]) -> dict[str, int]:
     return {chip: len(chip_filter(df, chip, watched)) for chip in CHIPS}
+
+
+def count_text(visible: pd.DataFrame, df: pd.DataFrame, chip: str) -> str:
+    """'40 of 50 stocks, 1 breakout. 3 thin stocks hidden'."""
+    breakouts = int(visible["breakout"].sum()) if not visible.empty and "breakout" in visible else 0
+    text = f"{len(visible)} of {len(df)} stocks, {breakouts} breakout{'s' * (breakouts != 1)}"
+    hidden = int(df["thin"].eq(True).sum()) if "thin" in df.columns and chip not in ("thin", "watching") else 0
+    if hidden:
+        text += f". {hidden} thin stock{'s' * (hidden != 1)} hidden"
+    return text
+
+
+def traded_value_text(value: Any, thin: Any) -> str:
+    """'₹12.5 crore a day', with a note when it is below the volume floor."""
+    if _missing(value):
+        return ""
+    return f"₹{float(value) / 1e7:,.1f} crore a day" + (", below the volume floor" if thin is True or thin == 1 else "")
 
 
 def _row_basics(r: Any) -> dict[str, Any]:
@@ -290,14 +317,26 @@ def _plural(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
-def ordered_score_changes(changes: RunChanges, watched: set[str]) -> list:
-    """Score changes with watched stocks first, then the biggest moves; lost or new scores count as big."""
+def thin_symbols(df: pd.DataFrame) -> set[str]:
+    """Stocks trading below the volume floor in these results."""
+    if "thin" not in df.columns or df.empty:
+        return set()
+    return set(df.loc[df["thin"].eq(True), "symbol"].astype(str))
+
+
+def ordered_score_changes(changes: RunChanges, watched: set[str], hidden: Optional[set[str]] = None) -> list:
+    """Score changes with watched stocks first, then the biggest moves; lost or new scores count as big.
+
+    Stocks in ``hidden`` (thin ones) are left out unless watched.
+    """
     def size(change) -> float:
         if change.before is None or change.after is None:
             return float("inf")
         return abs(change.after - change.before)
 
-    return sorted(changes.score_changes, key=lambda c: (c.symbol not in watched, -size(c)))
+    skip = (hidden or set()) - watched
+    kept = [c for c in changes.score_changes if c.symbol not in skip]
+    return sorted(kept, key=lambda c: (c.symbol not in watched, -size(c)))
 
 
 def _score_sentence(change) -> str:

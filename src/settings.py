@@ -1,4 +1,4 @@
-"""Scan settings the owner can change: the cutoffs and the moving-average and swing windows.
+"""Scan settings the owner can change: the cutoffs, the volume floor, and the moving-average and swing windows.
 
 Saved in data/settings.json and read fresh by every run. For each setting the value used is,
 first to last: one given on the command line for this run, an environment variable (only
@@ -21,10 +21,11 @@ SETTINGS_FILE = DATA_DIR / "settings.json"
 @dataclass(frozen=True)
 class ScanSettings:
     f_score_cutoff: int = int(F1_THRESHOLD)  # the breakout scan looks at this F-Score or more
-    mcap_cutoff: float = 50e9  # rupees; stocks at or below it are not scored
+    mcap_cutoff: float = 10e9  # rupees (₹1,000 crore); stocks at or below it are not scored
     fast_window: int = 20  # days in the fast moving average
     slow_window: int = 50  # days in the slow moving average
     swing_window: int = 5  # days on each side of a swing high or low
+    volume_floor: float = 5e7  # rupees a day; stocks trading less are "thin" (0 turns it off)
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ LIMITS: dict[str, Limit] = {
     "fast_window": Limit("Fast moving average", 5, 100),
     "slow_window": Limit("Slow moving average", 10, 250),
     "swing_window": Limit("Swing window", 2, 20),
+    "volume_floor": Limit("Volume floor", 0, whole=False),
 }
 NAMES = tuple(f.name for f in fields(ScanSettings))
 

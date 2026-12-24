@@ -197,12 +197,19 @@ class TestPipelineStatus(unittest.TestCase):
             F_SCORE_STATUS_COLUMN: [F_SCORE_NOT_APPLICABLE, "3 of 9 passed", "4 of 9 passed", "Could not score: timeout"],
         }), self.xlsx)
         scanned = []
+        real_rule = pipeline.breakout_flags
 
         def history(ticker, years_ago=1):
-            scanned.append(ticker.symbol)
-            return pd.DataFrame()
+            idx = pd.date_range("2026-01-01", periods=100, freq="D")
+            hist = pd.DataFrame({"Close": 100.0, "High": 100.0, "Low": 100.0, "Volume": 1e6}, index=idx)
+            hist.attrs["symbol"] = ticker.symbol
+            return hist
 
-        with patch.object(EquityTicker, "get_historical_data", history):
+        def rule(hist, *args):
+            scanned.append(hist.attrs["symbol"])
+            return real_rule(hist, *args)
+
+        with patch.object(EquityTicker, "get_historical_data", history), patch.object(pipeline, "breakout_flags", rule):
             pipeline.scan_breakouts()
         self.assertEqual(scanned, ["BANK.NS", "FOUR.NS"])  # the scan takes 4 or more
 

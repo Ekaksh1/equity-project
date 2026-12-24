@@ -30,7 +30,9 @@ class SettingsTest(unittest.TestCase):
 
 class TestDefaultsAndSaving(SettingsTest):
     def test_defaults(self):
-        self.assertEqual(settings.current(), ScanSettings(4, 50e9, 20, 50, 5))
+        self.assertEqual(settings.current(), ScanSettings(4, 10e9, 20, 50, 5, 5e7))
+        self.assertEqual(settings.current().mcap_cutoff, 1000 * 1e7)  # ₹1,000 crore
+        self.assertEqual(settings.current().volume_floor, 5e7)  # ₹5 crore a day
         self.assertEqual(set(settings.sources().values()), {"default"})
 
     def test_saved_values_are_used_and_kept(self):
@@ -65,6 +67,7 @@ class TestRangeChecks(SettingsTest):
         self.refused({"swing_window": 1}, "Swing window must be from 2 to 20")
         self.refused({"slow_window": 300}, "Slow moving average must be from 10 to 250")
         self.refused({"mcap_cutoff": -1}, "Market-cap cutoff must be 0 or more")
+        self.refused({"volume_floor": -1}, "Volume floor must be 0 or more")
 
     def test_whole_numbers(self):
         self.refused({"fast_window": 12.5}, "Fast moving average must be a whole number")
@@ -97,7 +100,7 @@ class TestWhichValueWins(SettingsTest):
 
     def test_a_bad_environment_value_is_ignored(self):
         os.environ["F1_MCAP_THRESHOLD"] = "lots"
-        self.assertEqual(settings.current().mcap_cutoff, 50e9)
+        self.assertEqual(settings.current().mcap_cutoff, 10e9)
         self.assertTrue(any("F1_MCAP_THRESHOLD" in p for p in settings.problems()))
 
     def test_run_values_beat_everything_and_are_not_saved(self):
@@ -149,6 +152,10 @@ class TestCommandLine(SettingsTest):
         now = settings.current()
         self.assertEqual((now.f_score_cutoff, now.mcap_cutoff, now.swing_window), (6, 1e10, 3))
         self.assertFalse(self.file.exists())
+
+    def test_volume_floor_in_crore(self):
+        self.parse("--mode", "cli", "--volume-floor-crore", "2.5")
+        self.assertEqual(settings.current().volume_floor, 2.5e7)
 
     def test_save_settings_keeps_them(self):
         self.parse("--fast-window", "10", "--slow-window", "30", "--save-settings")

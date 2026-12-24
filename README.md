@@ -12,7 +12,7 @@ looks the same offline:
   time and a live **Log**. Then: what changed since the run before; today's breakouts (new ones marked); the top F-Scores; your watchlist;
   and the track record so far.
 - **Stocks** (`/stocks`): every stock in one table, with quick filters (All, Breakouts,
-  F-Score 70+, Watching), search, a sector filter and more filters folded away. Click a stock
+  F-Score 7+, Value, Watching, Thin trading), search, a sector filter and more filters folded away. Click a stock
   to open it on the right: a one-line verdict, the price chart, its figures, failing checks
   first, and the watch button with your note. Download CSV or Excel from here.
 - **Performance** (`/performance`): the track record of real breakouts and the backtest, as
@@ -210,7 +210,8 @@ in `data/settings.json` and every run reads them fresh, the daily one included.
 | Setting | Default | Allowed | Option |
 |---|---|---|---|
 | F-Score cutoff for the breakout scan | 4 | 0–9 | `--fscore-cutoff` |
-| Market-cap cutoff for scoring | ₹5,000 crore | 0 or more | `--mcap-cutoff-crore` |
+| Market-cap cutoff for scoring | ₹1,000 crore | 0 or more | `--mcap-cutoff-crore` |
+| Volume floor (average traded value a day) | ₹5 crore | 0 or more (0 turns it off) | `--volume-floor-crore` |
 | Fast moving average | 20 days | 5–100, shorter than the slow | `--fast-window` |
 | Slow moving average | 50 days | 10–250 | `--slow-window` |
 | Swing window (days each side) | 5 | 2–20 | `--swing-window` |
@@ -250,6 +251,11 @@ average assets, so each check needs three years of balance sheets.
   P/B column and a Max P/B box under More filters.
 - **Banks, insurers and lenders are not scored**, because they do not report figures such as a current
   ratio. They skip the F-Score filter and are scanned for breakouts on price alone.
+- **Thin stocks** trade less than the volume floor (₹5 crore a day by default): the average of
+  close × volume over the last 20 sessions, in rupees. They are still scored but never flagged as
+  breakouts, and the Stocks page shows them only under the Thin trading chip (and Watching), so
+  stocks too small to trade at the shown price stay out of the way. The floor is in Settings →
+  Advanced → Scan settings; 0 turns it off.
 - `F-Score Status` shows the result, such as `6 of 8 passed, 1 unknown`, or why there is no score. The
   `Signal:` columns in the downloads list each signal.
 

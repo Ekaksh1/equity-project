@@ -371,12 +371,25 @@ def breakout_flags(hist: pd.DataFrame, lower_window: int = 20, upper_window: int
     return (flags & warm).fillna(False).astype(bool)
 
 
+TRADED_VALUE_COLUMN = "avg_traded_value"  # rupees a day, over the last 20 sessions
+THIN_COLUMN = "thin"  # traded value known and below the volume floor
+
+
+def traded_value(hist: Optional[pd.DataFrame], days: int = 20) -> Optional[float]:
+    """Average of close × volume over the last ``days`` sessions (fewer if that is all there is)."""
+    if hist is None or hist.empty or not {"Close", "Volume"} <= set(hist.columns):
+        return None
+    recent = (pd.to_numeric(hist["Close"], errors="coerce") * pd.to_numeric(hist["Volume"], errors="coerce")).tail(days)
+    value = recent.mean()
+    return None if pd.isna(value) else float(value)
+
+
 def scan_breakouts(lower_window: Optional[int] = None, upper_window: Optional[int] = None,
                    breakout_type: str = "Classic Breakout") -> int:
     scan = settings.current()
     lower_window = scan.fast_window if lower_window is None else lower_window
     upper_window = scan.slow_window if upper_window is None else upper_window
-    cutoff = scan.f_score_cutoff
+    cutoff, floor = scan.f_score_cutoff, scan.volume_floor
     if not store.has_results():
         raise FileNotFoundError("No results yet. Run gather_equity_info (Company info) first.")
     df = store.read_stocks()
@@ -392,15 +405,24 @@ def scan_breakouts(lower_window: Optional[int] = None, upper_window: Optional[in
     breakout_col = BREAKOUT_TYPE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
     breakout_date_col = BREAKOUT_DATE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
     breakouts: dict[str, pd.Timestamp] = {}  # symbol -> date of the bar that broke out
-    symbols = [s for s in eligible["symbol"].dropna().astype(str) if validate_stock_symbol(s)]
+    values: dict[str, float] = {}  # symbol -> average traded value in rupees
+    candidates = set(eligible["symbol"].dropna().astype(str))
+    currencies = dict(zip(df["symbol"].astype(str), df.get("currency", pd.Series(index=df.index, dtype=object))))
+    # Every stock's prices, for its traded value; the swing scan reuses them.
+    symbols = [s for s in df["symbol"].dropna().astype(str) if validate_stock_symbol(s)]
     _prefetch(symbols)
 
     for symbol in _track(symbols, "Scanning for breakouts"):
-        if not validate_stock_symbol(symbol):
-            continue
         try:
             ticker = EquityTicker(symbol=symbol, fetch=False)
             hist = ticker.get_historical_data(years_ago=1)
+            value = traded_value(hist)
+            if value is not None:
+                rate = inr_rate(listing_currency(symbol, currencies.get(symbol)))
+                if rate:
+                    values[symbol] = value * rate
+            if symbol not in candidates or (floor and values.get(symbol, floor) < floor):
+                continue
             if hist is None or hist.empty or len(hist) < max(upper_window, 20) + 10:
                 continue
             if breakout_flags(hist, lower_window, upper_window).iloc[-1]:
@@ -410,6 +432,11 @@ def scan_breakouts(lower_window: Optional[int] = None, upper_window: Optional[in
         except Exception as e:
             logger.error(f"Error analyzing {symbol}: {e}")
 
+    df[TRADED_VALUE_COLUMN] = pd.to_numeric(df["symbol"].map(values), errors="coerce").astype(float)
+    df[THIN_COLUMN] = (df[TRADED_VALUE_COLUMN] < floor).fillna(False).astype(bool) if floor else False
+    thin = int(df[THIN_COLUMN].sum())
+    if thin:
+        logger.info(f"{thin} stocks trade below the volume floor of {floor / 1e7:g} crore a day")
     df[breakout_col] = df["symbol"].isin(list(breakouts))
     df[breakout_date_col] = pd.to_datetime(df["symbol"].map(breakouts))
     store.write_stocks(df)

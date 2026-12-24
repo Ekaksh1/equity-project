@@ -199,10 +199,10 @@ def _since_last_run(data: dict[str, Any], watched: set[str]) -> None:
                     stock_link(stock.symbol, stock.name, watched)
 
     sections = views.later_sections(found)
-    if "score_changes" in sections:
+    ordered = views.ordered_score_changes(found, watched, hidden=views.thin_symbols(data["df"])) if found else []
+    if "score_changes" in sections and ordered:
         with ui.column().classes("ledger-section"):
             ui.html("<h3>Biggest F-Score changes</h3>", sanitize=False)
-            ordered = views.ordered_score_changes(found, watched)
             _score_table(ordered[:SCORE_CHANGES_SHOWN], watched)
             if len(ordered) > SCORE_CHANGES_SHOWN:
                 with ui.expansion(f"All {len(ordered)} F-Score changes").classes("w-full"):
