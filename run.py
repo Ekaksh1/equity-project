@@ -63,7 +63,7 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--slow-window", type=float, metavar="DAYS", help="Slow moving average, 10-250 days (default 50)")
     scan.add_argument("--swing-window", type=float, metavar="DAYS", help="Days each side of a swing, 2-20 (default 5)")
     scan.add_argument("--volume-floor-crore", type=float, metavar="CR",
-                      help="Average daily traded value below which a stock is thin, in crore (default 5; 0 turns it off)")
+                      help="Average daily traded value below which a stock is thin, in crore (default 10; 0 turns it off)")
     scan.add_argument("--save-settings", action="store_true", help="Save the scan settings given for every later run")
     return parser
 

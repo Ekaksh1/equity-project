@@ -15,7 +15,7 @@ asked for.
   in rupees (other currencies converted with `currency.inr_rate`, as the market-cap cutoff is;
   no rate → value left empty and the stock is not called thin). Saved in a new column
   `avg_traded_value`. Worked out in the Breakouts step from the saved year of prices.
-- **Floor**: new scan setting `volume_floor`, rupees, default ₹5 crore (5e7), 0 or more,
+- **Floor**: new scan setting `volume_floor`, rupees, default ₹10 crore (10e7; it was ₹5 crore until 2026-12-25), 0 or more,
   0 turns it off. Settings → Scan settings box "Volume floor (₹ crore a day)"; command line
   `--volume-floor-crore`. Recorded with each run like the other settings.
 - **Thin**: a stock with a known traded value below the floor. A new bool column `thin`.

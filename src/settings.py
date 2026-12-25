@@ -25,7 +25,7 @@ class ScanSettings:
     fast_window: int = 20  # days in the fast moving average
     slow_window: int = 50  # days in the slow moving average
     swing_window: int = 5  # days on each side of a swing high or low
-    volume_floor: float = 5e7  # rupees a day; stocks trading less are "thin" (0 turns it off)
+    volume_floor: float = 10e7  # rupees a day (₹10 crore); stocks trading less are "thin" (0 turns it off)
 
 
 @dataclass(frozen=True)

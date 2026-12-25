@@ -30,9 +30,9 @@ class SettingsTest(unittest.TestCase):
 
 class TestDefaultsAndSaving(SettingsTest):
     def test_defaults(self):
-        self.assertEqual(settings.current(), ScanSettings(4, 10e9, 20, 50, 5, 5e7))
+        self.assertEqual(settings.current(), ScanSettings(4, 10e9, 20, 50, 5, 10e7))
         self.assertEqual(settings.current().mcap_cutoff, 1000 * 1e7)  # ₹1,000 crore
-        self.assertEqual(settings.current().volume_floor, 5e7)  # ₹5 crore a day
+        self.assertEqual(settings.current().volume_floor, 10e7)  # ₹10 crore a day
         self.assertEqual(set(settings.sources().values()), {"default"})
 
     def test_saved_values_are_used_and_kept(self):

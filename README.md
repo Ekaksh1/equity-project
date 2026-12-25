@@ -211,7 +211,7 @@ in `data/settings.json` and every run reads them fresh, the daily one included.
 |---|---|---|---|
 | F-Score cutoff for the breakout scan | 4 | 0–9 | `--fscore-cutoff` |
 | Market-cap cutoff for scoring | ₹1,000 crore | 0 or more | `--mcap-cutoff-crore` |
-| Volume floor (average traded value a day) | ₹5 crore | 0 or more (0 turns it off) | `--volume-floor-crore` |
+| Volume floor (average traded value a day) | ₹10 crore | 0 or more (0 turns it off) | `--volume-floor-crore` |
 | Fast moving average | 20 days | 5–100, shorter than the slow | `--fast-window` |
 | Slow moving average | 50 days | 10–250 | `--slow-window` |
 | Swing window (days each side) | 5 | 2–20 | `--swing-window` |
@@ -255,7 +255,7 @@ average assets, so each check needs three years of balance sheets.
   P/B column and a Max P/B box under More filters.
 - **Banks, insurers and lenders are not scored**, because they do not report figures such as a current
   ratio. They skip the F-Score filter and are scanned for breakouts on price alone.
-- **Thin stocks** trade less than the volume floor (₹5 crore a day by default): the average of
+- **Thin stocks** trade less than the volume floor (₹10 crore a day by default): the average of
   close × volume over the last 20 sessions, in rupees. They are still scored but never flagged as
   breakouts, and the Stocks page shows them only under the Thin trading chip (and Watching), so
   stocks too small to trade at the shown price stay out of the way. The floor is in Settings →

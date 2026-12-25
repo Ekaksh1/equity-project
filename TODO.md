@@ -302,6 +302,8 @@ signal with the backtest before it changes what the Today page shows.
     day; 5% are under ₹12 crore, 10% under ₹17 crore), and none is below ₹5,700 crore market cap.
     The floor only bites on smaller lists (Smallcap 250 members also sit in the 500) or uploads;
     raise it to ₹10-20 crore if the Nifty 500 should be thinned.
+  - Default raised to ₹10 crore on 2026-12-25 because of that: 16 of the 499 stocks in the timed
+    run fall under it (none was a breakout).
 
 - [x] **P5.3 Near the 52-week high (S)** `[code]` `[research]`
   - In India, closeness to the 52-week high gave a steadier extra return than plain momentum
