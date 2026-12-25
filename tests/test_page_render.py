@@ -83,6 +83,22 @@ class TestPagesRender(unittest.TestCase):
             "/settings": ["Runs use", "Run history", "Yahoo data check", "Database backup", "No backup yet"],
         }, table_rows={"/stocks": ["TCS.NS", "HDFCBANK.NS", "ITC.NS"]})
 
+    def test_today_puts_breakouts_below_the_near_high_list(self):
+        write_sample_results()
+        self.addCleanup(store.clear)
+        self.addCleanup(config.set_uploaded_file_path, None)
+        self.addCleanup((config.FILE_DIR / "symbols_sample.csv").unlink)  # else later tests find a list
+        headings: list[str] = []
+
+        async def run() -> None:
+            async with user_simulation(main_file=MAIN) as user:
+                await user.open("/")
+                await user.should_see("did no better than the average stock")
+                found = sorted(user.find(ui.html).elements, key=lambda e: e.id)  # ids follow page order
+                headings.extend(e.content for e in found if e.content.startswith("<h3>"))
+        asyncio.run(run())
+        self.assertEqual(headings[:2], ["<h3>Near the 52-week high</h3>", "<h3>Breakouts today</h3>"])
+
     def test_performance_with_a_backtest_and_signals(self):
         def signal(key, edge, t):
             summary = {"trades": 40, "stocks": 9, "average_net": 0.021, "average_edge": edge, "t_edge": t,

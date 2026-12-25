@@ -85,6 +85,7 @@ a:hover {{ text-decoration: underline; text-decoration-color: {_C["accent"]}; }}
   .ledger-cols {{ grid-template-columns: minmax(0, 1fr); }}
   .ledger-cols > .ledger-body {{ padding-right: 0; }}
   .ledger-side {{ border-left: 0; border-top: 1px solid {_C["rule"]}; }}
+  .today-cols > .ledger-side {{ order: -1; border-top: 0; border-bottom: 1px solid {_C["rule"]}; }}
   .ledger-nav {{ margin-left: 0; }}
   .ledger-main, .ledger-header {{ padding-left: 16px; padding-right: 16px; }}
 }}
