@@ -1,5 +1,6 @@
-"""An honest backtest of three price signals on past prices: the breakout, moving close to the
-52-week high, and that same move on high volume.
+"""An honest backtest of price signals on past prices: the breakout, moving close to the
+52-week high, that same move on high volume, and a monthly basket of the calmest stocks
+(``src.lowvol``, which follows its own monthly rules).
 
 Rules that keep it honest:
 - The app and the backtest share their rules (``pipeline.breakout_flags``, ``high52.near_flags``);
@@ -324,12 +325,15 @@ def run(period: str = "development", settings: Optional[Settings] = None, list_k
     if not stocks:
         raise ConnectionError("Could not download prices for any stock on the list")
     average = AverageStock(stocks, settings.volume_floor)
+    from src import lowvol  # it builds on this module
+
     tested = [_test_signal(key, stocks, nifty, average, start, end, settings) for key in SIGNALS]
+    tested.append(lowvol.test(stocks, nifty, start, end, settings, average))
     late_start = [s for s, h in stocks.items() if h.index.min() > start + pd.Timedelta(days=30)]
 
     log = read_log()
     entry = {"at": datetime.now().isoformat(timespec="seconds"), "period": period,
-             "settings": asdict(settings), "universe": title, "signals_tried": list(SIGNALS)}
+             "settings": asdict(settings), "universe": title, "signals_tried": [s["key"] for s in tested]}
     earlier_holdout = sum(1 for e in log if e["period"] == "holdout")
     log.append(entry)
     _log_file().write_text(json.dumps(log, indent=2), encoding="utf-8")
@@ -420,6 +424,10 @@ def report_text(report: dict[str, Any]) -> str:
             "  By year, against the average stock: "
             + ", ".join(f"{y['year']} {pct(y.get('average_edge'))} ({y['trades']})" for y in signal["by_year"]),
         ]
+        if "basket_swing" in s:
+            lines.append(f"  Swings a year {pct(s['basket_swing'], sign=False)} (average stock "
+                         f"{pct(s.get('average_swing'), sign=False)}); worst fall {pct(s['basket_worst_fall'])} "
+                         f"(average stock {pct(s.get('average_worst_fall'))})")
     if hold:
         lines += ["", f"Nifty 50 buy-and-hold {hold['from']} to {hold['to']}: {pct(hold['total'])} "
                       f"({pct(hold['per_year'])} a year)"]

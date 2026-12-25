@@ -89,11 +89,13 @@ class TestPagesRender(unittest.TestCase):
                        "average_excess": 0.012, "t_stat": 1.5}
             trade = {"symbol": "TCS.NS", "entry": "2017-01-02", "exit": "2017-01-31", "net": 0.05, "nifty": 0.01,
                      "excess": 0.04, "average_stock": 0.02, "edge": 0.03}
-            return {"key": key, "title": backtest.SIGNALS[key], "summary": summary,
+            return {"key": key, "title": backtest.SIGNALS.get(key, "Low price swings"), "summary": summary,
                     "by_year": [{"year": 2017, **summary}], "trades": [trade]}
+        calm = signal("low_volatility", 0.001, 0.4)
+        calm["summary"].update(basket_swing=0.14, average_swing=0.21, basket_worst_fall=-0.18, average_worst_fall=-0.31)
         report = {"at": "2026-12-25T10:00:00", "period": "development", "universe": "Nifty 500",
                   "settings": {"hold": 20, "cost": 0.001, "volume_floor": 10e7}, "from": "2016-01-01", "to": "2022-12-31",
-                  "signals": [signal("breakout", 0.002, 0.8), signal("near_high", 0.009, 2.6), signal("near_high_volume", -0.004, -0.5)],
+                  "signals": [signal("breakout", 0.002, 0.8), signal("near_high", 0.009, 2.6), signal("near_high_volume", -0.004, -0.5), calm],
                   "buy_and_hold": None, "variations_tried": 4, "stocks_listed_later": [], "holdout_uses_before": None}
         saved = backtest._folder() / "latest_development.json"
         saved.write_text(json.dumps(report), encoding="utf-8")
@@ -109,7 +111,10 @@ class TestPagesRender(unittest.TestCase):
         self.addCleanup(clear)
         self.visit({
             "/performance?tab=backtest": ["Near 52-week high beat the average stock", "Ahead, but may be luck", "+0.90%", "2.60",
-                                          "Behind, but may be luck", "The main pick is not tested here"],
+                                          "Behind, but may be luck", "The main pick is not tested here",
+                                          "Low price swings: the calmest fifth, held a month at a time. "
+                                          "It swung 14% a year against 21% for the average stock; "
+                                          "its worst fall was -18.00% against -31.00%."],
             "/performance": ["No breakouts recorded yet", "1 main pick so far"],
             "/": ["None recorded yet"],  # Today counts breakouts only
         })

@@ -97,7 +97,8 @@ equity-project/
 │   ├── stock_lists.py  # Nifty index lists from niftyindices.com
 │   ├── autorun.py      # Daily automatic run after the NSE close
 │   ├── data_check.py   # Weekly check that Yahoo still sends the fields the app reads
-│   ├── backtest.py     # Backtest of three price signals on past prices
+│   ├── backtest.py     # Backtest of price signals on past prices
+│   ├── lowvol.py       # Monthly basket of the calmest stocks, for the backtest
 │   ├── track.py        # Track record of breakouts and main picks against the Nifty 50
 │   ├── track_page.py   # The Track record tab
 │   ├── backtest_page.py # The Backtest tab
@@ -186,6 +187,12 @@ by month. Try ideas on 2016-2022 only; 2023 onwards is kept aside
 for one final check (`--period holdout`), and the report says if it has been used before.
 Every run is logged in `data/backtests/log.json`, so the report counts the variations tried.
 
+It also tests low price swings, which is a ranking rather than an event: at each month's last
+session it ranks the stocks by how much their daily returns spread over the past year (at
+least 200 days), holds the calmest fifth from the next open to that month's last close, and
+charges the cost both ways every month. The same pass mark applies, and the report also gives
+the basket's swings a year and its worst fall, since smoother returns are its main claim.
+
 Limits: the stocks are today's index members (companies that dropped out are missing, which
 flatters the result), and the main pick is not tested, because Yahoo's statements allow only
 about 18 months of past F-Scores.
@@ -197,6 +204,11 @@ Result on the Nifty 500, 2016-2022, held 20 sessions (run 25 December 2026): no 
 | Breakout | 2,614 | -0.40% | -1.21 | +0.13% |
 | Near 52-week high | 4,805 | +0.28% | 0.54 | +0.91% |
 | Near 52-week high, on high volume | 3,542 | +0.07% | -0.83 | +0.73% |
+| Low price swings (a month each) | 3,854 | -0.42% | -1.11 | +0.04% |
+
+The calm basket swung 15% a year against 22% for the average stock, and its worst fall was
+-19% against -37%. It was smoother but did not earn more, so it fails the pass mark; it lagged
+most in 2021, when riskier stocks rallied.
 
 Beating the Nifty 50 alone means little here: a check that bought on random days beat it by 0.34% a trade too,
 because the list holds today's survivors.

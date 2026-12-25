@@ -90,11 +90,11 @@ class TestRunAndLog(unittest.TestCase):
     def test_report_counts_variations_and_holdout_uses(self):
         r1 = backtest.run("development", backtest.Settings(hold=20), prices=self.prices)
         self.assertEqual(r1["stocks_missing"], ["B.NS"])
-        self.assertEqual(r1["variations_tried"], 3)  # one per signal
+        self.assertEqual(r1["variations_tried"], 4)  # one per signal
         self.assertIsNone(r1["holdout_uses_before"])
         backtest.run("development", backtest.Settings(hold=20), prices=self.prices)
         r3 = backtest.run("development", backtest.Settings(hold=5), prices=self.prices)
-        self.assertEqual(r3["variations_tried"], 6)  # repeating the same settings is not a new variation
+        self.assertEqual(r3["variations_tried"], 8)  # repeating the same settings is not a new variation
         h1 = backtest.run("holdout", prices=self.prices)
         self.assertEqual(h1["holdout_uses_before"], 0)
         h2 = backtest.run("holdout", prices=self.prices)
@@ -102,7 +102,7 @@ class TestRunAndLog(unittest.TestCase):
         self.assertIn("no longer a fair test", backtest.caveats(h2)[0])
         self.assertEqual(backtest.latest("holdout")["at"], h2["at"])
         text = backtest.report_text(r1)
-        self.assertIn("Variations tried so far: 3", text)
+        self.assertIn("Variations tried so far: 4", text)
         self.assertIn("delisted", text)
 
     def test_periods_do_not_overlap(self):
@@ -116,8 +116,12 @@ class TestRunAndLog(unittest.TestCase):
 
     def test_every_run_tests_all_three_signals(self):
         report = backtest.run("development", prices=self.prices)
-        self.assertEqual([s["key"] for s in report["signals"]], ["breakout", "near_high", "near_high_volume"])
-        self.assertIn("Near 52-week high", backtest.report_text(report))
+        self.assertEqual([s["key"] for s in report["signals"]],
+                         ["breakout", "near_high", "near_high_volume", "low_volatility"])
+        self.assertIn("low_volatility", report["signals_tried"])
+        text = backtest.report_text(report)
+        self.assertIn("Near 52-week high", text)
+        self.assertIn("Low price swings", text)
 
     def test_old_reports_and_log_entries(self):
         folder = backtest._folder()
@@ -127,7 +131,7 @@ class TestRunAndLog(unittest.TestCase):
             '[{"at": "2026-12-01", "period": "development", "settings": {"hold": 20}, "universe": "Nifty 50"}]',
             encoding="utf-8")
         report = backtest.run("development", prices=self.prices)
-        self.assertEqual(report["variations_tried"], 4)  # the old run tried one signal, this one three
+        self.assertEqual(report["variations_tried"], 5)  # the old run tried one signal, this one four
 
     def test_needs_nifty_prices(self):
         with self.assertRaises(ConnectionError):

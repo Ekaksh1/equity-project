@@ -1,4 +1,4 @@
-"""The Backtest tab: how three price signals did on past prices, after costs."""
+"""The Backtest tab: how the price signals did on past prices, after costs."""
 
 import html
 from typing import Any, Optional
@@ -30,7 +30,7 @@ def trade_rows(signal: dict[str, Any]) -> list[dict[str, Any]]:
 def backtest_tab() -> None:
     """Draw the backtest controls and the latest reports in the current container."""
     ui.html("<h2>Backtest</h2>", sanitize=False)
-    ui.label("Three signals on past prices: bought at the next open, after costs, against the average stock and the Nifty 50.").classes("soft")
+    ui.label("Price signals on past prices: bought at the next open, after costs, against the average stock and the Nifty 50.").classes("soft")
     chosen = stock_lists.describe(backtest.get_current_csv_file())
     options = {"": f"Chosen list ({chosen.title})" if chosen else "Nifty 500 (no list chosen)"}
     options.update(stock_lists.LISTS)
@@ -103,6 +103,9 @@ def _report(report: dict[str, Any], title: str) -> None:
         ui.html(f"<h2>{html.escape(backtest.headline(report))}</h2>", sanitize=False)
         _comparison(report["signals"])
         ui.label("t shows how far a gap stands out from month-to-month swings: 2 or more is unlikely to be luck.").classes("ledger-note")
+        for signal in report["signals"]:
+            if "basket_swing" in signal["summary"]:
+                ui.label(basket_note(signal)).classes("ledger-note")
         ui.html("<h3 style='margin-top:8px'>Against the average stock, by year</h3>", sanitize=False)
         _years(report["signals"])
         with ui.column().classes("gap-1"):
@@ -117,6 +120,15 @@ def _report(report: dict[str, Any], title: str) -> None:
         for signal in report["signals"]:
             if signal["trades"]:
                 _trades(signal)
+
+
+def basket_note(signal: dict[str, Any]) -> str:
+    """The calm basket is held a month at a time, and its case is smoother returns, so say both."""
+    s = signal["summary"]
+    return (f"{signal['title']}: the calmest fifth, held a month at a time. "
+            f"It swung {backtest.pct(s.get('basket_swing'), sign=False)} a year against "
+            f"{backtest.pct(s.get('average_swing'), sign=False)} for the average stock; its worst fall was "
+            f"{backtest.pct(s.get('basket_worst_fall'))} against {backtest.pct(s.get('average_worst_fall'))}.")
 
 
 def _tone(value: Optional[float]) -> str:

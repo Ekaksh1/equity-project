@@ -333,16 +333,33 @@ signal with the backtest before it changes what the Today page shows.
     on the Track record tab; judge it there before putting it on Today.
 
 - [ ] **P5.6 Beyond the F-Score (L)** `[research]`
-  - Each is a second opinion to show beside the F-Score, not a replacement. Check what Yahoo's
-    statements give for each before building, and backtest before trusting it.
-  - Earnings quality: accruals (profit far above cash flow is a warning), and the Beneish M-Score
-    for signs of figures being massaged.
-  - Distress: the Altman Z-Score, as a "risk of trouble" flag beside the F-Score.
-  - Quality and price together: Greenblatt's Magic Formula (high return on capital, high
-    earnings yield), as a ranking.
-  - Steadier companies: return on capital over 5 years and low price swings (low volatility).
-  - India-specific: promoter holding and pledged shares. Yahoo does not give these, so this needs
-    another source (as P2.7 does).
+  - Each is a second opinion to show beside the F-Score, not a replacement. Researched 2026-12-25:
+    Yahoo statements cover 40-41 of 41 stocks for every statement-based measure below, but only
+    4-5 years, so none of those can be backtested properly. Only low volatility can.
+  - [x] **P5.6a Low price swings (low volatility)**: strongest India evidence (top 500 NSE stocks,
+    2004-2018, holds after size, value and momentum controls). Tested 2026-12-25 as a monthly
+    basket of the calmest fifth (`src/lowvol.py`) on the Nifty 500, 2016-2022: -0.42% a month
+    behind the average stock, t = -1.11, so it fails the pass mark. Smoother, though: 15% swings
+    a year against 22%, worst fall -19% against -37%. 2023 onwards still unused. Not added to
+    the screener.
+  - [ ] **P5.6b Gross profitability** (gross profit / total assets): good India evidence (IIM
+    Ahmedabad quality factor; Nifty 500 study 1996-2018). Show as a rank beside the F-Score,
+    labelled not backtested, with a live record like the main pick's.
+  - [ ] **P5.6c Warning flags**: Altman Z-Score ("risk of trouble", moderate evidence) and Beneish
+    M-Score ("figures may be massaged", weak and unstable evidence). Flags only; they never change
+    the pick. Not for banks or lenders.
+  - Skipped: Magic Formula (practitioner backtests only; gross profitability covers return on
+    capital) and accruals (contradictory in India; the F-Score already checks cash flow vs profit).
+  - Later: promoter pledged shares (strong risk evidence, Chauhan, Mishra & Spahr 2021) as an
+    exclusion flag. Yahoo does not give it, so it needs another source, as P2.7 does.
+  - India sources: [Joshipura & Joshipura 2020](https://www.businessperspectives.org/images/pdf/applications/publishing/templates/article/assets/13547/IMFI_2020_02_Joshipura.pdf),
+    [NSE low-risk paper 2012](https://nsearchives.nseindia.com/research/content/RP_1_Feb2012.pdf),
+    [IIMA quality factor](https://www.iima.ac.in/publication/performance-quality-factor-indian-equity-market),
+    [Das, gross profitability](https://mse.ac.in/wp-content/uploads/2022/06/Rupkatha-Das-.pdf),
+    [Singh & Singla 2023](https://ideas.repec.org/a/sae/vision/v27y2023i3p347-359.html),
+    [Jain & Bose 2023](https://www.abacademies.org/articles/are-returns-conditional-upon-the-beneish-m-score-15680.html),
+    [Chauhan, Mishra & Spahr 2021](https://digitalcommons.memphis.edu/facpubs/11664),
+    [Dayanandan & Sra 2018](https://ideas.repec.org/a/eme/jaeepp/jaee-08-2016-0073.html).
 
 - Sources: [Singh & Kaur 2015](https://www.emerald.com/insight/content/doi/10.1108/IJLMA-09-2014-0055/full/html),
   [ISB thesis](https://eprints.exchange.isb.edu/2415/1/Fundamental%20Analysis%20Evidence%20from%20India.pdf),
