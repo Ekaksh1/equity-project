@@ -37,3 +37,17 @@ def measure(hist: Optional[pd.DataFrame], within: float = NEAR_WITHIN) -> Option
         return None
     below = max(0.0, 1 - close / high)
     return High52(high=high, close=close, below=below, near=below <= within + 1e-9)
+
+
+def near_flags(hist: pd.DataFrame, within: float = NEAR_WITHIN) -> pd.Series:
+    """For every day, whether ``measure`` would call the stock near its high that day."""
+    closes = pd.to_numeric(hist["Close"], errors="coerce")
+    tops = pd.to_numeric(hist["High"], errors="coerce") if "High" in hist.columns else closes
+    high = pd.concat([tops, closes], axis=1).max(axis=1).rolling(YEAR_SESSIONS, min_periods=1).max()
+    return (1 - closes.ffill() / high <= within + 1e-9) & year_known(hist)
+
+
+def year_known(hist: pd.DataFrame) -> pd.Series:
+    """For every day, whether there is enough history for a 52-week high."""
+    closes = pd.to_numeric(hist["Close"], errors="coerce")
+    return closes.rolling(YEAR_SESSIONS, min_periods=1).count() >= MIN_SESSIONS

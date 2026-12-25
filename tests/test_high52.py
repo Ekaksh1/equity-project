@@ -20,6 +20,16 @@ class TestNearHigh(unittest.TestCase):
         self.assertAlmostEqual(result.below, 0.0)
         self.assertTrue(result.near)
 
+    def test_every_day_agrees_with_measuring_that_day(self):
+        rng = np.random.default_rng(1)
+        closes = 100 * np.exp(np.cumsum(rng.normal(0, 0.03, 420)))
+        hist = prices(closes, closes * 1.01)
+        hist.iloc[300, 0] = np.nan  # a day Yahoo left blank
+        near = high52.near_flags(hist)
+        for day in range(len(hist)):
+            result = high52.measure(hist.iloc[:day + 1])
+            self.assertEqual(bool(near.iloc[day]), result is not None and result.near, day)
+
     def test_uses_the_days_high_not_just_the_close(self):
         closes = [100.0] * 260
         highs = [100.0] * 260

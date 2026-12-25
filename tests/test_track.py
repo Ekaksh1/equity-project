@@ -112,6 +112,53 @@ class TestRecordAndUpdate(unittest.TestCase):
             self.assertEqual(track.update(), 0)
 
 
+class TestMainPicks(unittest.TestCase):
+    """Main picks are recorded the day they become one, not on every run they stay one."""
+
+    setUp = TestRecordAndUpdate.setUp
+
+    def pick(self, day, picked, symbol="TCS.NS", status="finished"):
+        run_id = database.start_run("Full analysis", "schedule", started_at=f"{day}T16:15:00")
+        database.finish_run(run_id, status, stocks=[{"symbol": symbol, "name": "TCS", "main_pick": picked}])
+
+    def recorded(self):
+        database.record_main_picks()
+        table = database.signals()
+        return sorted(table[table["kind"] == database.MAIN_PICK]["signal_date"])
+
+    def test_recorded_once_while_it_stays_a_pick(self):
+        for day in ("2026-01-01", "2026-01-02", "2026-03-20"):
+            self.pick(day, 1)
+        self.assertEqual(self.recorded(), ["2026-01-01"])
+        self.assertEqual(database.record_main_picks(), 0)
+
+    def test_a_short_gap_is_not_a_new_pick_but_a_long_one_is(self):
+        for day, picked in (("2026-01-01", 1), ("2026-01-05", 0), ("2026-01-06", 1), ("2026-02-10", 0), ("2026-02-11", 1)):
+            self.pick(day, picked)
+        self.assertEqual(self.recorded(), ["2026-01-01", "2026-02-11"])
+
+    def test_old_and_failed_runs_record_nothing(self):
+        self.pick("2026-01-01", None)
+        self.pick("2026-01-02", 1, status="failed")
+        self.assertEqual(self.recorded(), [])
+
+    def test_update_records_them_too(self):
+        self.pick("2026-01-01", 1)
+        with patch.object(track, "_stock_prices", return_value=pd.DataFrame()), \
+                patch.object(track, "_benchmark_prices", return_value=pd.DataFrame()):
+            track.update()
+        self.assertEqual(database.signals()["kind"].tolist(), [database.MAIN_PICK])
+
+    def test_an_older_database_gains_the_column(self):
+        self.pick("2026-01-01", 1)
+        with database.get_connection() as conn:
+            conn.execute("ALTER TABLE run_stocks DROP COLUMN main_pick")
+            conn.execute("UPDATE meta SET value = '4' WHERE key = 'schema_version'")
+        self.assertEqual(self.recorded(), [])
+        self.pick("2026-01-02", 1)
+        self.assertEqual(self.recorded(), ["2026-01-02"])
+
+
 class TestSummary(unittest.TestCase):
     def test_averages_against_the_nifty(self):
         table = pd.DataFrame({

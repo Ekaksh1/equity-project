@@ -1,4 +1,4 @@
-"""Track record of breakout signals: what each one did after you could have acted on it.
+"""Track record of breakouts and main picks: what each one did after you could have acted on it.
 
 A signal is recorded at the first run that found it. Its entry is the open of the first
 session after that run, or of the run's own day if it started before the market opened,
@@ -112,7 +112,7 @@ def update() -> int:
 
     Returns how many signals were measured. Problems with one stock are logged and skipped.
     """
-    added = database.record_signals()
+    added = database.record_signals() + database.record_main_picks()
     if added:
         logger.info(f"Track record: {added} new signals")
     table = database.signals()

@@ -290,6 +290,7 @@ def _watching(data: dict[str, Any]) -> None:
 
 
 def _track_record(signals: pd.DataFrame) -> None:
+    signals = signals[signals["kind"] == database.BREAKOUT] if not signals.empty else signals
     ui.html("<h3 style='margin-top:18px'>Breakouts so far</h3>", sanitize=False)
     rows = [r for r in track.summary(signals) if r["horizon"] == 20] if not signals.empty else []
     if not rows or not rows[0]["count"]:

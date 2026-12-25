@@ -37,9 +37,13 @@ def snapshot() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The workbook's stocks and swing levels as rows for the history database."""
     if not store.has_results():
         return [], []
+    # Imported here: views needs the runner, which needs this module.
+    from src.views import main_pick
+
     df, swings = load_results()
+    picks = main_pick(df)
     stocks = []
-    for _, r in df.iterrows():
+    for i, r in df.iterrows():
         if pd.isna(r["symbol"]):
             continue
         signals = {name: r.get(F_SCORE_SIGNAL_COLUMN_TEMPLATE.format(signal=name)) for name in SIGNALS}
@@ -59,6 +63,7 @@ def snapshot() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
             "breakout": int(bool(r["breakout"])),
             "breakout_date": pd.to_datetime(r["Classic Breakout Date"], errors="coerce"),
             "support": r["support"], "resistance": r["resistance"],
+            "main_pick": int(picks.loc[i]),
         })
     swing_rows = [
         {"symbol": s["symbol"], "date": str(s["Date"])[:10], "swing_type": s["Swing Type"], "price": s["Swing Price"]}
@@ -107,7 +112,7 @@ def _finish(run_id: Optional[int], status: str, outcome: dict[str, Any], error: 
 
             track.update()
         except Exception as e:
-            logger.error(f"Could not update the breakout track record: {e}")
+            logger.error(f"Could not update the track record: {e}")
 
 
 def import_workbook_once() -> None:

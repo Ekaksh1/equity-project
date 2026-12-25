@@ -47,15 +47,11 @@ def _contrast(a: str, b: str) -> float:
 
 class ChartColourTests(unittest.TestCase):
     def test_chart_lines_readable_on_the_dark_background(self):
-        from src import backtest_page, results
+        from src import results
         lines = [results.PRICE_COLOR, results.SMA20_COLOR, results.SMA50_COLOR, results.EMA20_COLOR,
-                 results.INK, results.MUTED, backtest_page.AHEAD, backtest_page.BEHIND]
+                 results.INK, results.MUTED, theme.COLOURS["up"], theme.COLOURS["down"]]
         for colour in lines:
             self.assertGreaterEqual(_contrast(colour, theme.COLOURS["bg"]), 4.5, colour)
-
-    def test_ahead_and_behind_are_gain_and_loss(self):
-        from src import backtest_page
-        self.assertEqual((backtest_page.AHEAD, backtest_page.BEHIND), (theme.COLOURS["up"], theme.COLOURS["down"]))
 
 
 class RunLockProbeTests(unittest.TestCase):

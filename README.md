@@ -15,7 +15,7 @@ looks the same offline:
   F-Score 7+, Value, Watching, Thin trading), search, a sector filter and more filters folded away. Click a stock
   to open it on the right: a one-line verdict, the price chart, its figures, failing checks
   first, and the watch button with your note. Download CSV or Excel from here.
-- **Performance** (`/performance`): the track record of real breakouts and the backtest, as
+- **Performance** (`/performance`): the track record of breakouts and main picks, and the backtest, as
   two tabs (`/performance?tab=backtest` opens the second).
 - **Settings** (`/settings`): the stock list, the daily run, the Yahoo data check and run
   history. Running one step, the scan settings, uploading a CSV, downloading or clearing all
@@ -97,8 +97,8 @@ equity-project/
 │   ├── stock_lists.py  # Nifty index lists from niftyindices.com
 │   ├── autorun.py      # Daily automatic run after the NSE close
 │   ├── data_check.py   # Weekly check that Yahoo still sends the fields the app reads
-│   ├── backtest.py     # Backtest of the breakout rule on past prices
-│   ├── track.py        # Track record of breakout signals against the Nifty 50
+│   ├── backtest.py     # Backtest of three price signals on past prices
+│   ├── track.py        # Track record of breakouts and main picks against the Nifty 50
 │   ├── track_page.py   # The Track record tab
 │   ├── backtest_page.py # The Backtest tab
 │   ├── theme.py        # Colours, fonts, page frame and chart styling
@@ -160,6 +160,10 @@ open, or that day's open if the run was before 09:15 IST) and measured at the cl
 60 sessions later, next to the Nifty 50 over the same days. Returns are before costs and
 taxes, and are updated after every run. Breakouts are dated by the price bar that broke out.
 
+Main picks are recorded and measured the same way, on the day a stock becomes one. A stock that
+drops out and returns within 28 days is not counted again. The first run with this feature
+records every current pick.
+
 ## Daily automatic run
 
 Turn it on from Settings, or with `python run.py --install-schedule`
@@ -172,16 +176,30 @@ or start. Scheduled runs appear in the run history with the source "schedule".
 
 ### Backtest
 
-The Backtest tab on Performance (or `python run.py --mode backtest --list nifty100 --hold 20`) tests the
-Classic Breakout rule on daily prices since 2016. Each signal is bought at the next day's open
-and sold at the close a set number of sessions later, with 0.10% cost each way, and compared
-with the Nifty 50 over the same days. Try ideas on 2016-2022 only; 2023 onwards is kept aside
+The Backtest tab on Performance (or `python run.py --mode backtest --list nifty500 --hold 20`) tests
+three signals on daily prices since 2016: the breakout, moving to within 10% of the 52-week high,
+and that same move on above-average volume. Each is bought at the next day's open and sold at the
+close a set number of sessions later, with 0.10% cost each way, and compared over the same days
+with the Nifty 50 and with the average stock on the list. Stocks below the volume floor at the
+time are skipped. A signal holds up if it beats the average stock with a t of 2 or more, judged
+by month. Try ideas on 2016-2022 only; 2023 onwards is kept aside
 for one final check (`--period holdout`), and the report says if it has been used before.
 Every run is logged in `data/backtests/log.json`, so the report counts the variations tried.
 
 Limits: the stocks are today's index members (companies that dropped out are missing, which
-flatters the result), and there is no F-Score filter, because Yahoo has too few years of
-statements.
+flatters the result), and the main pick is not tested, because Yahoo's statements allow only
+about 18 months of past F-Scores.
+
+Result on the Nifty 500, 2016-2022, held 20 sessions (run 25 December 2026): no signal held up.
+
+| Signal | Trades | Gap to average stock | t | Gap to Nifty 50 |
+|---|---|---|---|---|
+| Breakout | 2,614 | -0.40% | -1.21 | +0.13% |
+| Near 52-week high | 4,805 | +0.28% | 0.54 | +0.91% |
+| Near 52-week high, on high volume | 3,542 | +0.07% | -0.83 | +0.73% |
+
+Beating the Nifty 50 alone means little here: a check that bought on random days beat it by 0.34% a trade too,
+because the list holds today's survivors.
 
 Once a week the daily run also checks that Yahoo still sends every field and statement row
 the scores use, for TCS, Maruti and HDFC Bank; the result is on Settings, and
@@ -247,8 +265,8 @@ average assets, so each check needs three years of balance sheets.
   of 100) is still saved as `Weighted F-Score` in the results and the downloads, for comparison.
   Workbooks and runs saved before the change get their 0-9 score from their saved checks.
 - **Main pick** is an F-Score of 7 or more, plus either value (cheapest fifth by P/B) or near the
-  52-week high. It shows on Stocks only, as a chip and a reason line; it stays off Today until the
-  backtest (P5.5) has tested it. A stock with an F-Score of 0-3 gets a weak warning.
+  52-week high. It shows on Stocks only, as a chip and a reason line; it stays off Today until its
+  live track record shows it works. A stock with an F-Score of 0-3 gets a weak warning.
 - **Near the 52-week high** means the last close is within 10% of the year's highest price (the
   day's high where known; a stock needs 200 days of prices). Studies of Indian stocks found it a
   steadier signal than plain momentum. The Stocks page has a Near high chip and a From high column;

@@ -321,11 +321,16 @@ signal with the backtest before it changes what the Today page shows.
     reason line in the panel; weak stocks get a red note. Kept off Today until P5.5 tests the rule.
     On the Nifty 50, 7 stocks passed.
 
-- [ ] **P5.5 Compare the signals in one backtest (M)** `[code]`
+- [x] **P5.5 Compare the signals in one backtest (M)** `[code]`
   - Breakout rule, 52-week high and the P5.4 pick, against the Nifty 50, after costs. (The
     breakout rule already needs breakout-day volume above its 20-day average, so that volume
     check is in it; the 52-week high and the P5.4 pick could be tried with and without one.)
   - Switch the Today page's main list to whichever holds up, and record why.
+  - Done 25 Dec 2026. Nifty 500, 2016-2022, 20 sessions, after costs, against the average stock:
+    breakout -0.40% (t -1.21), near 52-week high +0.28% (t 0.54), the same on high volume +0.07%
+    (t -0.83). None reached t 2, so Today's list is unchanged and 2023 onwards is still unused.
+  - The main pick can't be tested on Yahoo's statements, so new ones are recorded and measured live
+    on the Track record tab; judge it there before putting it on Today.
 
 - [ ] **P5.6 Beyond the F-Score (L)** `[research]`
   - Each is a second opinion to show beside the F-Score, not a replacement. Check what Yahoo's

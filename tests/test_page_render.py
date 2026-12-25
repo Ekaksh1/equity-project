@@ -14,7 +14,7 @@ import pandas as pd
 from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
-from src import config, store
+from src import backtest, config, database, store
 
 MAIN = Path(__file__).with_name("page_main.py")
 
@@ -82,6 +82,37 @@ class TestPagesRender(unittest.TestCase):
             "/performance?tab=backtest": ["No backtest yet"],
             "/settings": ["Runs use", "Run history", "Yahoo data check", "Database backup", "No backup yet"],
         }, table_rows={"/stocks": ["TCS.NS", "HDFCBANK.NS", "ITC.NS"]})
+
+    def test_performance_with_a_backtest_and_signals(self):
+        def signal(key, edge, t):
+            summary = {"trades": 40, "stocks": 9, "average_net": 0.021, "average_edge": edge, "t_edge": t,
+                       "average_excess": 0.012, "t_stat": 1.5}
+            trade = {"symbol": "TCS.NS", "entry": "2017-01-02", "exit": "2017-01-31", "net": 0.05, "nifty": 0.01,
+                     "excess": 0.04, "average_stock": 0.02, "edge": 0.03}
+            return {"key": key, "title": backtest.SIGNALS[key], "summary": summary,
+                    "by_year": [{"year": 2017, **summary}], "trades": [trade]}
+        report = {"at": "2026-12-25T10:00:00", "period": "development", "universe": "Nifty 500",
+                  "settings": {"hold": 20, "cost": 0.001, "volume_floor": 10e7}, "from": "2016-01-01", "to": "2022-12-31",
+                  "signals": [signal("breakout", 0.002, 0.8), signal("near_high", 0.009, 2.6), signal("near_high_volume", -0.004, -0.5)],
+                  "buy_and_hold": None, "variations_tried": 4, "stocks_listed_later": [], "holdout_uses_before": None}
+        saved = backtest._folder() / "latest_development.json"
+        saved.write_text(json.dumps(report), encoding="utf-8")
+        self.addCleanup(saved.unlink)
+        run_id = database.start_run("Full analysis", "schedule", started_at="2026-12-24T16:15:00")
+        database.finish_run(run_id, "finished", stocks=[{"symbol": "ITC.NS", "name": "ITC Limited", "main_pick": 1}])
+        database.record_main_picks()
+
+        def clear():
+            with database.get_connection() as conn:
+                conn.execute("DELETE FROM signals")
+                conn.execute("DELETE FROM runs")
+        self.addCleanup(clear)
+        self.visit({
+            "/performance?tab=backtest": ["Near 52-week high beat the average stock", "Ahead, but may be luck", "+0.90%", "2.60",
+                                          "Behind, but may be luck", "The main pick is not tested here"],
+            "/performance": ["No breakouts recorded yet", "1 main pick so far"],
+            "/": ["None recorded yet"],  # Today counts breakouts only
+        })
 
     def test_with_no_results_yet(self):
         store.clear()

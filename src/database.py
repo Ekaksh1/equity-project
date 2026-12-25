@@ -7,7 +7,7 @@ into the history here, so earlier results are never lost and runs can be compare
 import json
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Iterator, Optional, Union
 
@@ -16,7 +16,9 @@ import pandas as pd
 from src.config import DATA_DIR
 
 DB_PATH: Path = DATA_DIR / "history.db"
-SCHEMA_VERSION = 4  # 2 added signals, 3 the watchlist, 4 the 0-9 standard_score
+SCHEMA_VERSION = 5  # 2 added signals, 3 the watchlist, 4 the 0-9 standard_score, 5 main_pick
+BREAKOUT, MAIN_PICK = "Classic Breakout", "Main pick"  # kinds of signal
+SAME_PICK_DAYS = 28  # a main pick that drops out and returns sooner than this is not a new one
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -54,6 +56,7 @@ CREATE TABLE IF NOT EXISTS run_stocks (
     breakout_date TEXT,
     support REAL,
     resistance REAL,
+    main_pick INTEGER,           -- 1 or 0; NULL in runs from before it was saved
     PRIMARY KEY (run_id, symbol)
 );
 CREATE TABLE IF NOT EXISTS watchlist (  -- yours: never cleared with the results
@@ -64,8 +67,8 @@ CREATE TABLE IF NOT EXISTS watchlist (  -- yours: never cleared with the results
 );
 CREATE TABLE IF NOT EXISTS signals (
     symbol TEXT NOT NULL,
-    signal_date TEXT NOT NULL,   -- date of the price bar that broke out
-    kind TEXT NOT NULL,          -- e.g. "Classic Breakout"
+    signal_date TEXT NOT NULL,   -- breakout: its price bar; main pick: the day of the run
+    kind TEXT NOT NULL,          -- "Classic Breakout" or "Main pick"
     first_seen_at TEXT NOT NULL, -- start of the first run that found it (local time)
     first_run_id INTEGER,
     name TEXT,
@@ -145,10 +148,17 @@ def _add_standard_scores(conn: sqlite3.Connection) -> None:
     conn.executemany("UPDATE run_stocks SET standard_score = ? WHERE run_id = ? AND symbol = ?", filled)
 
 
+def _add_main_pick(conn: sqlite3.Connection) -> None:
+    """Add run_stocks.main_pick to an older database; its old runs stay NULL."""
+    if "main_pick" not in {row["name"] for row in conn.execute("PRAGMA table_info(run_stocks)")}:
+        conn.execute("ALTER TABLE run_stocks ADD COLUMN main_pick INTEGER")
+
+
 def init_schema(db_path: Optional[Union[str, Path]] = None) -> None:
     with get_connection(db_path) as conn:
         conn.executescript(SCHEMA)
         _add_standard_scores(conn)
+        _add_main_pick(conn)
         row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
         if row is None:
             conn.execute("INSERT INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
@@ -254,7 +264,7 @@ def finished_runs(limit: int = 2, db_path: Optional[Union[str, Path]] = None) ->
 SIGNAL_RETURN_COLUMNS = ("entry_date", "entry_price", "ret_5", "ret_20", "ret_60", "nifty_5", "nifty_20", "nifty_60")
 
 
-def record_signals(kind: str = "Classic Breakout", db_path: Optional[Union[str, Path]] = None) -> int:
+def record_signals(kind: str = BREAKOUT, db_path: Optional[Union[str, Path]] = None) -> int:
     """Add breakouts from finished runs that are not signals yet, dated by the first run that saw them."""
     init_schema(db_path)
     with get_connection(db_path) as conn:
@@ -270,6 +280,43 @@ def record_signals(kind: str = "Classic Breakout", db_path: Optional[Union[str, 
             (kind,),
         )
         return conn.total_changes - before
+
+
+def record_main_picks(db_path: Optional[Union[str, Path]] = None) -> int:
+    """Add stocks that became a main pick in a finished run, dated by that run. Returns how many.
+
+    A stock is new if the last run that covered it did not pick it, and no main pick of it is
+    recorded within SAME_PICK_DAYS, so one hovering around a cutoff is not counted again and again.
+    """
+    init_schema(db_path)
+    with get_connection(db_path) as conn:
+        recorded: dict[str, list[date]] = {}
+        for row in conn.execute("SELECT symbol, signal_date FROM signals WHERE kind = ?", (MAIN_PICK,)):
+            recorded.setdefault(row["symbol"], []).append(date.fromisoformat(row["signal_date"]))
+        became = conn.execute(
+            """
+            SELECT * FROM (
+                SELECT s.symbol, s.name, s.f_score, s.main_pick, r.id, r.started_at,
+                       LAG(s.main_pick) OVER (PARTITION BY s.symbol ORDER BY r.started_at, r.id) AS before
+                FROM run_stocks s JOIN runs r ON r.id = s.run_id
+                WHERE s.main_pick IS NOT NULL AND r.status = 'finished'
+            ) WHERE main_pick = 1 AND COALESCE(before, 0) = 0 ORDER BY started_at, id
+            """
+        ).fetchall()
+        added = 0
+        for row in became:
+            day = date.fromisoformat(row["started_at"][:10])
+            days = recorded.setdefault(row["symbol"], [])
+            if any(abs((day - other).days) < SAME_PICK_DAYS for other in days):
+                continue
+            conn.execute(
+                "INSERT INTO signals (symbol, signal_date, kind, first_seen_at, first_run_id, name, f_score) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (row["symbol"], day.isoformat(), MAIN_PICK, row["started_at"], row["id"], row["name"], row["f_score"]),
+            )
+            days.append(day)
+            added += 1
+        return added
 
 
 def signals(db_path: Optional[Union[str, Path]] = None) -> pd.DataFrame:

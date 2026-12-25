@@ -62,6 +62,14 @@ class TestDatabase(HistoryTest):
         with database.get_connection(self.db) as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM run_swings").fetchone()[0], 1)
 
+    def test_the_snapshot_marks_main_picks(self):
+        write_results(pd.DataFrame({
+            "symbol": ["A.NS", "B.NS"], "name": ["A", "B"], "F-Score": [8, 5],
+            "high_52w": [100.0, 100.0], "below_52w_high": [0.05, 0.05],
+        }), self.xlsx)
+        stocks, _ = history.snapshot()
+        self.assertEqual({s["symbol"]: s["main_pick"] for s in stocks}, {"A.NS": 1, "B.NS": 0})
+
     def test_a_run_left_running_is_marked_interrupted(self):
         first = database.start_run("Full analysis", "dashboard")
         database.start_run("Full analysis", "dashboard")

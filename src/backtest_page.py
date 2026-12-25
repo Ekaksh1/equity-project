@@ -1,73 +1,48 @@
-"""The Backtest tab: how the breakout rule did on past prices, after costs."""
+"""The Backtest tab: how three price signals did on past prices, after costs."""
 
-from typing import Any
+import html
+from typing import Any, Optional
 
 from nicegui import run, ui
 
-from src import backtest, stock_lists, theme
+from src import backtest, stock_lists
 from src.config import get_logger
-from src.pages.common import button, close_then, empty
-from src.results import GRID, INK, MUTED
+from src.pages.common import button, close_then, empty, row, table, text_cell
 
 logger = get_logger(__name__)
 
-AHEAD, BEHIND = theme.COLOURS["up"], theme.COLOURS["down"]  # above or below the Nifty 50; bars also sit above or below zero with a signed label
+TRADES_SHOWN = 200  # per signal; the Nifty 500 makes thousands
 HOLDS = {5: "5 sessions (a week)", 20: "20 sessions (a month)", 60: "60 sessions (a quarter)"}
 
 
-def year_options(by_year: list[dict[str, Any]]) -> dict[str, Any]:
-    """Average gap to the Nifty 50 per year: bars above zero ahead, below zero behind."""
-    data = []
-    for row in by_year:
-        gap = row.get("average_excess")
-        value = round(gap * 100, 2) if gap is not None else 0
-        data.append({
-            "value": value,
-            "itemStyle": {"color": AHEAD if value >= 0 else BEHIND,
-                          "borderRadius": [4, 4, 0, 0] if value >= 0 else [0, 0, 4, 4]},
-            "label": {"formatter": backtest.pct(gap), "position": "top" if value >= 0 else "bottom"},
-            "tooltipText": (f"{row['year']}: {row['trades']} trades, average {backtest.pct(row.get('average_net'))} "
-                            f"after costs, {backtest.pct(gap)} against the Nifty 50"),
-        })
-    return {
-        "animation": False,
-        "grid": {"left": 8, "right": 8, "top": 28, "bottom": 8, "containLabel": True},
-        "tooltip": {"trigger": "item", "confine": True, ":formatter": "p => p.data.tooltipText"},
-        "xAxis": {"type": "category", "data": [str(r["year"]) for r in by_year], "axisTick": {"show": False},
-                  "axisLine": {"lineStyle": {"color": GRID}}, "axisLabel": {"color": MUTED}},
-        "yAxis": {"type": "value", "axisLabel": {"color": MUTED, "formatter": "{value}%"},
-                  "splitLine": {"lineStyle": {"color": GRID}}},
-        "series": [{"type": "bar", "data": data, "barMaxWidth": 32,
-                    "label": {"show": True, "color": INK}}],
-    }
-
-
-def trade_rows(report: dict[str, Any]) -> list[dict[str, Any]]:
+def trade_rows(signal: dict[str, Any]) -> list[dict[str, Any]]:
+    """The signal's latest trades, newest first."""
     return [{
         "key": f"{t['symbol']} {t['entry']}",
         "symbol": t["symbol"].removesuffix(".NS"),
         "entry": t["entry"], "exit": t["exit"],
-        "net": backtest.pct(t["net"]), "nifty": backtest.pct(t["nifty"]), "excess": backtest.pct(t["excess"]),
-        "net_value": t["net"], "excess_value": t["excess"] if t["excess"] is not None else 0,
-    } for t in report["trades"]]
+        "net": backtest.pct(t["net"]), "nifty": backtest.pct(t["nifty"]),
+        "average": backtest.pct(t["average_stock"]), "edge": backtest.pct(t["edge"]),
+        "net_value": t["net"], "edge_value": t["edge"] if t["edge"] is not None else 0,
+    } for t in sorted(signal["trades"], key=lambda t: t["entry"], reverse=True)[:TRADES_SHOWN]]
 
 
 def backtest_tab() -> None:
     """Draw the backtest controls and the latest reports in the current container."""
     ui.html("<h2>Backtest</h2>", sanitize=False)
-    ui.label("The breakout rule on past prices: bought at the next open, after costs, against the Nifty 50.").classes("soft")
+    ui.label("Three signals on past prices: bought at the next open, after costs, against the average stock and the Nifty 50.").classes("soft")
     chosen = stock_lists.describe(backtest.get_current_csv_file())
-    options = {"": f"Chosen list ({chosen.title})" if chosen else "Nifty 100 (no list chosen)"}
+    options = {"": f"Chosen list ({chosen.title})" if chosen else "Nifty 500 (no list chosen)"}
     options.update(stock_lists.LISTS)
     with ui.row().classes("items-center gap-3 flex-wrap w-full").style("margin-top: 10px"):
-        stocks = ui.select(options, value="").props("dense dark outlined").classes("min-w-[220px]")
+        stocks = ui.select(options, value=backtest.DEFAULT_LIST).props("dense dark outlined").classes("min-w-[220px]")
         hold = ui.select(HOLDS, value=20).props("dense dark outlined").classes("min-w-[200px]")
         develop = button("Run on 2016-2022", primary=True)
         holdout = ui.button("Run on 2023 onwards", color=None).props("flat no-caps").classes("ledger-text-btn")
     ui.label(
         "Try ideas on 2016-2022 only. 2023 onwards is kept aside for one final check: once you "
         "have looked at it, changing the rule and looking again no longer tests anything. "
-        "The first run downloads about ten years of prices, which takes a minute."
+        "The first run each day downloads about ten years of prices, which takes a few minutes for the Nifty 500."
     ).classes("ledger-note")
     body = ui.column().classes("w-full gap-0")
 
@@ -121,49 +96,76 @@ def backtest_tab() -> None:
     draw()
 
 
-def _stat(headline: str, detail: str) -> None:
-    with ui.column().classes("gap-0"):
-        ui.label(headline).classes("serif").style("font-size: 20px")
-        ui.label(detail).classes("soft")
-
-
 def _report(report: dict[str, Any], title: str) -> None:
-    s, hold_ = report["summary"], report["buy_and_hold"]
+    hold = report["buy_and_hold"]
     with ui.column().classes("ledger-section"):
         ui.label(f"{title}: {report['universe']}, held {report['settings']['hold']} sessions").classes("soft")
-        ui.html(f"<h2>{backtest.headline(report)}</h2>", sanitize=True)
-        ui.label(backtest.verdict(report))
-        ui.label(f"Run {report['at'].replace('T', ' ')[:16]}; {report['from']} to {report['to']}; "
-                 f"cost {report['settings']['cost'] * 100:.2f}% each way").classes("ledger-note")
-        if s.get("trades"):
-            with ui.element("div").classes("w-full").style(
-                    "display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; margin: 10px 0"):
-                _stat(f"{s['trades']} trades", f"in {s['stocks']} stocks; {backtest.pct(s['won'], sign=False)} made money")
-                _stat(f"{backtest.pct(s['average_net'])} a trade",
-                      f"after costs (median {backtest.pct(s['median_net'])})")
-                _stat(f"{backtest.pct(s['average_nifty'])} Nifty 50",
-                      f"over the same days; ahead in {backtest.pct(s['months_beat_nifty'], sign=False)} of {s['months']} months"
-                      if s.get("months") else "over the same days")
-                if hold_:
-                    _stat(f"{backtest.pct(hold_['per_year'])} a year",
-                          f"Nifty 50 buy-and-hold, {backtest.pct(hold_['total'])} in all")
-        if report["by_year"]:
-            ui.html("<h3 style='margin-top:8px'>Ahead of or behind the Nifty 50, by year</h3>", sanitize=False)
-            ui.echart(theme.chart(year_options(report["by_year"]))).classes("w-full").style("height: 240px")
+        ui.html(f"<h2>{html.escape(backtest.headline(report))}</h2>", sanitize=False)
+        _comparison(report["signals"])
+        ui.label("t shows how far a gap stands out from month-to-month swings: 2 or more is unlikely to be luck.").classes("ledger-note")
+        ui.html("<h3 style='margin-top:8px'>Against the average stock, by year</h3>", sanitize=False)
+        _years(report["signals"])
         with ui.column().classes("gap-1"):
+            if hold:
+                ui.label(f"Nifty 50 buy-and-hold over the whole period: {backtest.pct(hold['per_year'])} a year, "
+                         f"{backtest.pct(hold['total'])} in all.").classes("ledger-note")
+            ui.label(f"Run {report['at'].replace('T', ' ')[:16]}; {report['from']} to {report['to']}; "
+                     f"cost {report['settings']['cost'] * 100:.2f}% each way; stocks trading under "
+                     f"\u20b9{report['settings']['volume_floor'] / 1e7:g} crore a day at the time are skipped.").classes("ledger-note")
             for note in backtest.caveats(report):
                 ui.label(note).classes("ledger-note")
-        if report["trades"]:
-            with ui.expansion(f"All {len(report['trades'])} trades").classes("w-full"):
-                columns = [
-                    {"name": "symbol", "label": "Stock", "field": "symbol", "align": "left", "sortable": True},
-                    {"name": "entry", "label": "Bought", "field": "entry", "align": "left", "sortable": True},
-                    {"name": "exit", "label": "Sold", "field": "exit", "align": "left"},
-                    {"name": "net", "label": "After costs", "field": "net", "align": "right", "sortable": True,
-                     ":sort": "(a, b, rowA, rowB) => rowA.net_value - rowB.net_value"},
-                    {"name": "nifty", "label": "Nifty 50", "field": "nifty", "align": "right"},
-                    {"name": "excess", "label": "Gap", "field": "excess", "align": "right", "sortable": True,
-                     ":sort": "(a, b, rowA, rowB) => rowA.excess_value - rowB.excess_value"},
-                ]
-                ui.table(columns=columns, rows=trade_rows(report), row_key="key", pagination=25).props(
-                    "dense flat dark").classes("w-full")
+        for signal in report["signals"]:
+            if signal["trades"]:
+                _trades(signal)
+
+
+def _tone(value: Optional[float]) -> str:
+    return "num" if value is None else "num up" if value > 0 else "num down"
+
+
+def _comparison(signals: list[dict[str, Any]]) -> None:
+    headers = [("Signal", ""), ("Trades", "num"), ("A trade, after costs", "num"), ("Gap to average stock", "num"),
+               ("t", "num"), ("Gap to Nifty 50", "num"), ("Against the average stock", "")]
+    with ui.element("div").classes("w-full overflow-x-auto"), table(headers):
+        for signal in signals:
+            s = signal["summary"]
+            with row():
+                text_cell(signal["title"])
+                text_cell(s["trades"], "num")
+                text_cell(backtest.pct(s.get("average_net")), "num")
+                text_cell(backtest.pct(s.get("average_edge")), _tone(s.get("average_edge")))
+                text_cell(backtest.t_text(s.get("t_edge")), "num")
+                text_cell(backtest.pct(s.get("average_excess")), _tone(s.get("average_excess")))
+                text_cell(backtest.verdict(s))
+
+
+def _years(signals: list[dict[str, Any]]) -> None:
+    by_year = {signal["key"]: {y["year"]: y for y in signal["by_year"]} for signal in signals}
+    with ui.element("div").classes("w-full overflow-x-auto"), \
+            table([("Year", "")] + [(signal["title"], "num") for signal in signals]):
+        for year in sorted({year for years in by_year.values() for year in years}):
+            with row():
+                text_cell(year)
+                for signal in signals:
+                    found = by_year[signal["key"]].get(year)
+                    edge = found.get("average_edge") if found else None
+                    text_cell(f"{backtest.pct(edge)} ({found['trades']})" if found else "No trades", _tone(edge))
+
+
+def _trades(signal: dict[str, Any]) -> None:
+    count = len(signal["trades"])
+    title = f"{signal['title']}: " + (f"latest {TRADES_SHOWN} of {count} trades" if count > TRADES_SHOWN else f"all {count} trades")
+    with ui.expansion(title).classes("w-full"):
+        columns = [
+            {"name": "symbol", "label": "Stock", "field": "symbol", "align": "left", "sortable": True},
+            {"name": "entry", "label": "Bought", "field": "entry", "align": "left", "sortable": True},
+            {"name": "exit", "label": "Sold", "field": "exit", "align": "left"},
+            {"name": "net", "label": "After costs", "field": "net", "align": "right", "sortable": True,
+             ":sort": "(a, b, rowA, rowB) => rowA.net_value - rowB.net_value"},
+            {"name": "average", "label": "Average stock", "field": "average", "align": "right"},
+            {"name": "edge", "label": "Gap", "field": "edge", "align": "right", "sortable": True,
+             ":sort": "(a, b, rowA, rowB) => rowA.edge_value - rowB.edge_value"},
+            {"name": "nifty", "label": "Nifty 50", "field": "nifty", "align": "right"},
+        ]
+        ui.table(columns=columns, rows=trade_rows(signal), row_key="key", pagination=25).props(
+            "dense flat dark").classes("w-full")

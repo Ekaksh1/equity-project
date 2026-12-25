@@ -1,4 +1,4 @@
-"""The Track record tab: how breakout signals did after you could have bought them."""
+"""The Track record tab: how breakouts and main picks did after you could have bought them."""
 
 from typing import Any, Optional
 from urllib.parse import quote
@@ -11,6 +11,8 @@ from src.config import get_logger
 from src.pages.common import button, empty
 
 logger = get_logger(__name__)
+
+KIND_NAMES = {database.BREAKOUT: "Breakout", database.MAIN_PICK: "Main pick"}
 
 
 def _pct(value: Optional[float]) -> str:
@@ -36,7 +38,8 @@ def signal_rows(table: pd.DataFrame) -> list[dict[str, Any]]:
             "symbol": row["symbol"],
             "name": row.get("name") or "",
             "signal_date": row["signal_date"],
-            "breakout": _day(row["signal_date"]),
+            "signal": KIND_NAMES.get(row["kind"], row["kind"]),
+            "day": _day(row["signal_date"]),
             "first_seen": pd.Timestamp(row["first_seen_at"]).strftime("%d %b %y, %H:%M"),
             "entry": f"{_day(row['entry_date'])} at {row['entry_price']:,.2f}" if row.get("entry_date") else "Next open",
             **{f"r{n}": _cell(row, n) for n in track.HORIZONS},
@@ -61,7 +64,7 @@ def track_tab() -> None:
     with ui.row().classes("items-start justify-between w-full gap-4"):
         with ui.column().classes("gap-0"):
             ui.html("<h2>Track record</h2>", sanitize=False)
-            ui.label("Each breakout from the time the app first found it, bought at the next open.").classes("soft")
+            ui.label("Each breakout and main pick from the time the app first found it, bought at the next open.").classes("soft")
         refresh = button("Update returns")
     body = ui.column().classes("w-full gap-0")
 
@@ -74,7 +77,8 @@ def track_tab() -> None:
                 empty(f"Could not read the track record: {e}")
             return
         with body:
-            _summary(table)
+            for kind in KIND_NAMES:
+                _summary(table[table["kind"] == kind], kind)
             _signals(table)
 
     async def update() -> None:
@@ -94,17 +98,23 @@ def track_tab() -> None:
     draw()
 
 
-def _summary(table: pd.DataFrame) -> None:
+def _summary(table: pd.DataFrame, kind: str) -> None:
     with ui.column().classes("ledger-section"):
-        ui.html("<h3>Against the Nifty 50</h3>", sanitize=False)
+        name = KIND_NAMES[kind].lower()
+        ui.html(f"<h3>{KIND_NAMES[kind]}s against the Nifty 50</h3>", sanitize=False)
         count = len(table)
+        if not count:
+            empty(f"No {name}s recorded yet. Each run's new {name}s are added here, and the daily "
+                  "run measures them as the days pass.")
+            return
+        so_far = f"{count} {name}{'s' * (count != 1)} so far."
         if count < track.MIN_SIGNALS_TO_JUDGE:
             ui.label(
-                f"{count} signals so far. With fewer than {track.MIN_SIGNALS_TO_JUDGE}, the averages below "
+                f"{so_far} With fewer than {track.MIN_SIGNALS_TO_JUDGE}, the averages below "
                 "are mostly luck, so treat them as a record, not a verdict."
             ).classes("soft")
         else:
-            ui.label(f"{count} signals so far.").classes("soft")
+            ui.label(so_far).classes("soft")
         with ui.element("div").classes("w-full").style(
                 "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px; margin-top: 8px"):
             for row in track.summary(table):
@@ -119,15 +129,14 @@ def _summary(table: pd.DataFrame) -> None:
 
 
 def _signals(table: pd.DataFrame) -> None:
+    if table.empty:
+        return
     with ui.column().classes("ledger-section"):
-        ui.html("<h3>Signals</h3>", sanitize=False)
-        if table.empty:
-            empty("No breakouts recorded yet. Each run's breakouts are added here, and the daily "
-                  "run measures them as the days pass.")
-            return
+        ui.html("<h3>All signals</h3>", sanitize=False)
         columns = [
             {"name": "symbol", "label": "Stock", "field": "symbol", "align": "left", "sortable": True},
-            {"name": "signal_date", "label": "Breakout", "field": "breakout", "align": "left", "sortable": True,
+            {"name": "signal", "label": "Signal", "field": "signal", "align": "left", "sortable": True},
+            {"name": "signal_date", "label": "Date", "field": "day", "align": "left", "sortable": True,
              ":sort": "(a, b, rowA, rowB) => rowA.signal_date.localeCompare(rowB.signal_date)"},
             {"name": "first_seen", "label": "First seen", "field": "first_seen", "align": "left"},
             {"name": "entry", "label": "Bought", "field": "entry", "align": "left"},
