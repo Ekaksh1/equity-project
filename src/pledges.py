@@ -9,10 +9,11 @@ give shares "pledged or otherwise encumbered", which is a little broader (``kind
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 
 HIGH_AT = 0.25  # a pledged share of promoter holdings at or above this is called high
+DUE_DAYS = 95  # companies file each quarter; look for a new filing once the newest stored is older
 
 _PROMOTER_CONTEXTS = ("ShareholdingOfPromoterAndPromoterGroup_ContextI", "ShareholdingOfPromoterAndPromoterGroupI")
 _PLEDGED_TAGS = (("NumberOfSharesEncumberedUnderPledged", "pledged"), ("PledgedOrEncumberedNumberOfShares", "encumbered"))
@@ -55,3 +56,8 @@ def share(filing: Filing) -> Optional[float]:
     if filing.promoter_shares <= 0:
         return None
     return filing.pledged_shares / filing.promoter_shares
+
+
+def is_due(latest: Optional[date], today: date) -> bool:
+    """Whether to look for a newer filing: none stored yet, or the newest is over DUE_DAYS old."""
+    return latest is None or today - latest > timedelta(days=DUE_DAYS)

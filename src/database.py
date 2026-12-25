@@ -16,7 +16,7 @@ import pandas as pd
 from src.config import DATA_DIR
 
 DB_PATH: Path = DATA_DIR / "history.db"
-SCHEMA_VERSION = 5  # 2 added signals, 3 the watchlist, 4 the 0-9 standard_score, 5 main_pick
+SCHEMA_VERSION = 6  # 2 added signals, 3 the watchlist, 4 the 0-9 standard_score, 5 main_pick, 6 pledges
 BREAKOUT, MAIN_PICK = "Classic Breakout", "Main pick"  # kinds of signal
 SAME_PICK_DAYS = 28  # a main pick that drops out and returns sooner than this is not a new one
 
@@ -64,6 +64,15 @@ CREATE TABLE IF NOT EXISTS watchlist (  -- yours: never cleared with the results
     note TEXT NOT NULL DEFAULT '',
     added_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pledges (  -- slow to rebuild: never cleared with the results
+    symbol TEXT NOT NULL,
+    quarter TEXT NOT NULL,       -- the shareholding date, e.g. 2026-09-30
+    promoter_shares REAL NOT NULL,
+    pledged_shares REAL NOT NULL,
+    kind TEXT NOT NULL,          -- "pledged", or "encumbered" in older filings (pledged or tied up otherwise)
+    read_at TEXT NOT NULL,
+    PRIMARY KEY (symbol, quarter)
 );
 CREATE TABLE IF NOT EXISTS signals (
     symbol TEXT NOT NULL,
@@ -363,3 +372,35 @@ def unwatch(symbol: str, db_path: Optional[Union[str, Path]] = None) -> None:
     init_schema(db_path)
     with get_connection(db_path) as conn:
         conn.execute("DELETE FROM watchlist WHERE symbol = ?", (symbol,))
+
+
+PLEDGE_COLUMNS = ["symbol", "quarter", "promoter_shares", "pledged_shares", "kind"]
+
+
+def save_pledge(symbol: str, filing: Any, db_path: Optional[Union[str, Path]] = None) -> None:
+    """Store one quarter's promoter pledge (a ``pledges.Filing``), replacing that quarter if read before."""
+    init_schema(db_path)
+    with get_connection(db_path) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO pledges (symbol, quarter, promoter_shares, pledged_shares, kind, read_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (symbol, filing.quarter.isoformat(), float(filing.promoter_shares), float(filing.pledged_shares),
+             filing.kind, _now()),
+        )
+
+
+def latest_pledges(db_path: Optional[Union[str, Path]] = None) -> pd.DataFrame:
+    """Each stock's newest stored quarter."""
+    init_schema(db_path)
+    columns = ", ".join(PLEDGE_COLUMNS)
+    with get_connection(db_path) as conn:
+        return pd.read_sql_query(
+            f"SELECT {columns} FROM pledges p WHERE quarter = "
+            "(SELECT MAX(quarter) FROM pledges q WHERE q.symbol = p.symbol) ORDER BY symbol", conn)
+
+
+def stored_quarters(symbol: str, db_path: Optional[Union[str, Path]] = None) -> set[date]:
+    init_schema(db_path)
+    with get_connection(db_path) as conn:
+        rows = conn.execute("SELECT quarter FROM pledges WHERE symbol = ?", (symbol,)).fetchall()
+    return {date.fromisoformat(row["quarter"]) for row in rows}
