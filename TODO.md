@@ -342,9 +342,12 @@ signal with the backtest before it changes what the Today page shows.
     behind the average stock, t = -1.11, so it fails the pass mark. Smoother, though: 15% swings
     a year against 22%, worst fall -19% against -37%. 2023 onwards still unused. Not added to
     the screener.
-  - [ ] **P5.6b Gross profitability** (gross profit / total assets): good India evidence (IIM
-    Ahmedabad quality factor; Nifty 500 study 1996-2018). Show as a rank beside the F-Score,
-    labelled not backtested, with a live record like the main pick's.
+  - [x] **P5.6b Gross profitability** (gross profit / total assets): skipped 2026-12-25. Built
+    and tested, then dropped: the best Indian test (Sharma & Dinesh 2026, NSE non-financials
+    2002-2025, https://journals.e-palli.com/home/index.php/ajfti/article/view/9071) found the
+    top-minus-bottom fifth earned 0.24% a month, t = 0.65, while the F-Score earned 0.82%,
+    t = 3.69. The IIM Ahmedabad source tests a quality mix, not this measure alone. Not worth
+    the extra clutter beside the F-Score.
   - [x] **P5.6c Altman Z-Score warning** ("weak balance sheet", moderate evidence): done 2026-12-25
     (`src/distress.py`), shown below 1.1 in a stock's details and the watchlist; it never changes
     the pick. Financial, power and property companies are left out. On the Nifty 500 it is known
