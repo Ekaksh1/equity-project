@@ -317,8 +317,8 @@ signal with the backtest before it changes what the Today page shows.
     with smaller drawdowns (Tikkanen & Aijo 2018; Patari et al. 2018).
   - Pick: F-Score 7+, and either in the cheapest fifth by P/B or near the 52-week high.
   - Show weak stocks (F-Score 0-3) as a warning on watched stocks: they lagged in every Indian study.
-  - Done 2026-12-25: `views.main_pick` (thin stocks left out). Today opens with the top ten and why;
-    Stocks has a Main pick chip and a reason line in the panel; weak watched stocks get a red note.
+  - Done 2026-12-25: `views.main_pick` (thin stocks left out). Stocks has a Main pick chip and a
+    reason line in the panel; weak stocks get a red note. Kept off Today until P5.5 tests the rule.
     On the Nifty 50, 7 stocks passed.
 
 - [ ] **P5.5 Compare the signals in one backtest (M)** `[code]`

@@ -36,17 +36,6 @@ class MainPickTests(unittest.TestCase):
         self.assertEqual(views.CHIPS[1], "pick")
         self.assertEqual(views.CHIP_LABELS["pick"], "Main pick")
 
-    def test_rows_highest_score_first_then_closest_to_high(self):
-        rows = views.main_pick_rows(frame())
-        self.assertEqual([r["symbol"] for r in rows], ["B.NS", "A.NS", "C.NS"])
-        self.assertEqual(rows[0]["why"], "Near 52-week high")
-        self.assertEqual(rows[1]["why"], "Cheap by P/B")
-        self.assertEqual(rows[2]["why"], "Cheap by P/B and near 52-week high")
-        self.assertEqual(len(views.main_pick_rows(frame(), limit=2)), 2)
-
-    def test_rows_empty_frame(self):
-        self.assertEqual(views.main_pick_rows(pd.DataFrame()), [])
-
     def test_reason_for_one_stock(self):
         df = frame().set_index("symbol")
         self.assertEqual(views.pick_reason(df.loc["A.NS"]), "F-Score 8, cheap by P/B")

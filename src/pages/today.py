@@ -96,7 +96,6 @@ def today_page() -> None:
                     ui.html("<h2>No results yet</h2>", sanitize=False)
                     ui.label(f"Press Run now to analyse {data['list'].title}. It takes a few minutes.").classes("soft")
                 else:
-                    _main_pick(data, watched)
                     _since_last_run(data, watched)
             with ui.column().classes("ledger-side"):
                 _watching(data)
@@ -243,25 +242,6 @@ def _since_last_run(data: dict[str, Any], watched: set[str]) -> None:
                         button("Try these again", on_click=_start_run)
                         ui.label("Runs the analysis again. Saved data is reused, so mostly these stocks "
                                  "are downloaded.").classes("ledger-note")
-
-
-def _main_pick(data: dict[str, Any], watched: set[str]) -> None:
-    ui.html("<h2>Main pick</h2>", sanitize=False)
-    rows = views.main_pick_rows(data["df"])
-    ui.label("F-Score 7 or more, and cheap by P/B or near the 52-week high. Studies found this "
-             "mix beat value or momentum alone.").classes("soft")
-    if not rows:
-        empty("No stock passes both tests today.")
-        return
-    with table([("Stock", ""), ("F-Score", ""), ("Price", "num"), ("Why", "")]):
-        for r in rows:
-            with row():
-                with cell():
-                    stock_link(r["symbol"], r["name"], watched)
-                with cell():
-                    score_cell(r["score"])
-                text_cell(money(r["price"], r["symbol"], r["currency"]), "num")
-                text_cell(r["why"])
 
 
 def _score_table(items: list, watched: set[str]) -> None:

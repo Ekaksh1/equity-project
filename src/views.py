@@ -163,19 +163,6 @@ def pick_reason(stock: pd.Series) -> str:
                                                                stock.get("near_high") == True)  # noqa: E712
 
 
-def main_pick_rows(df: pd.DataFrame, limit: int = 10) -> list[dict[str, Any]]:
-    """Main picks, highest F-Score first, then closest to the 52-week high."""
-    if df.empty:
-        return []
-    picks = df[main_pick(df)].assign(_score=lambda d: pd.to_numeric(d[F_SCORE_COLUMN], errors="coerce"))
-    picks = picks.sort_values(["_score", "below_52w_high"], ascending=[False, True], kind="stable")
-    rows = []
-    for _, r in picks.head(limit).iterrows():
-        why = _why(r.get("value") == True, r.get("near_high") == True)  # noqa: E712
-        rows.append({"symbol": r["symbol"], **_row_basics(r), "why": why[:1].upper() + why[1:]})
-    return rows
-
-
 def near_high_rows(df: pd.DataFrame, limit: int = 10) -> list[dict[str, Any]]:
     """Stocks within 10% of their 52-week high, closest first; thin stocks left out."""
     if df.empty or "near_high" not in df.columns:
