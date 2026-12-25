@@ -36,6 +36,7 @@ COLUMNS = [
     {"name": "price", "label": "Price", "field": "price", "align": "right", "sortable": True},
     {"name": "day", "label": "Day", "field": "day", "align": "right", "sortable": True},
     {"name": "pb", "label": "P/B", "field": "pb", "align": "right", "sortable": True},
+    {"name": "from_high", "label": "From high", "field": "from_high", "align": "right", "sortable": True},
     {"name": "breakout", "label": "Breakout", "field": "breakout_date", "align": "left", "sortable": True},
     {"name": "watched", "label": "★", "field": "watched", "align": "center", "sortable": True},
 ]
@@ -56,6 +57,7 @@ ROW_TEMPLATE = r"""
   <q-td key="price" :props="props" style="white-space: nowrap">{{ props.row.price_text }}</q-td>
   <q-td key="day" :props="props" :class="props.row.day > 0 ? 'up' : props.row.day < 0 ? 'down' : ''">{{ props.row.day_text }}</q-td>
   <q-td key="pb" :props="props">{{ props.row.pb_text }}</q-td>
+  <q-td key="from_high" :props="props">{{ props.row.from_high_text }}</q-td>
   <q-td key="breakout" :props="props">{{ props.row.breakout_text }}</q-td>
   <q-td key="watched" :props="props"><span v-if="props.row.watched" aria-label="Watched">★</span></q-td>
 </q-tr>
@@ -69,6 +71,7 @@ def stock_rows(df: pd.DataFrame, watched: set[str], selected: Optional[str] = No
         row["score_label"] = views.table_label(stock) or ""
         row["price_text"] = money(row["price"], row["symbol"], row["currency"])
         row["pb_text"] = "" if row["pb"] is None else f"{row['pb']:.2f}"
+        row["from_high_text"] = "" if row["from_high"] is None else f"\u2212{row['from_high']:.1f}%"
         row["day_text"] = views.signed_pct(row["day"])
         row["breakout_text"] = views.short_date(row["breakout_date"]) or ("Breakout" if row["breakout"] else "")
         row["selected"] = row["symbol"] == selected
@@ -280,6 +283,14 @@ class _StocksView:
         self.refresh()
 
 
+def _high_text(stock: pd.Series, price) -> str:
+    """'₹2,600.00, 4.9% below it (near)' or empty when there is not a year of prices."""
+    high, below = stock.get("high_52w"), stock.get("below_52w_high")
+    if pd.isna(high) or pd.isna(below):
+        return ""
+    return f"{price(high)}, {below:.1%} below it" + (" (near)" if bool(stock.get("near_high")) else "")
+
+
 def _figures(stock: pd.Series, symbol: str) -> None:
     def plain(value, suffix: str = "") -> str:
         return "" if pd.isna(value) else f"{value:,.2f}{suffix}"
@@ -296,6 +307,7 @@ def _figures(stock: pd.Series, symbol: str) -> None:
         ("Market cap", format_market_cap(stock.get("market_capitalization"), symbol, stock.get("currency"))),
         ("P/E", plain(stock.get("pe_ratio"))),
         ("P/B", pb_text),
+        ("52-week high", _high_text(stock, price)),
         ("Dividend yield", plain(stock.get("dividend_yield"), "%")),
         ("Traded value", views.traded_value_text(stock.get("avg_traded_value"), stock.get("thin"))),
         ("Beta", plain(stock.get("beta"))),

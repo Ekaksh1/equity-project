@@ -8,7 +8,7 @@ from typing import Any, Callable, Iterable, Iterator, Optional, Union
 import pandas as pd
 from tqdm import tqdm
 
-from src import history, settings, store
+from src import high52, history, settings, store
 from src.config import (
     BREAKOUT_DATE_COLUMN_TEMPLATE,
     BREAKOUT_TYPE_COLUMN_TEMPLATE,
@@ -373,6 +373,8 @@ def breakout_flags(hist: pd.DataFrame, lower_window: int = 20, upper_window: int
 
 TRADED_VALUE_COLUMN = "avg_traded_value"  # rupees a day, over the last 20 sessions
 THIN_COLUMN = "thin"  # traded value known and below the volume floor
+HIGH52_COLUMN = "high_52w"  # highest price of the last year, in the trading currency
+BELOW_HIGH_COLUMN = "below_52w_high"  # how far the last close is under it, 0.04 = 4%
 
 
 def traded_value(hist: Optional[pd.DataFrame], days: int = 20) -> Optional[float]:
@@ -406,6 +408,7 @@ def scan_breakouts(lower_window: Optional[int] = None, upper_window: Optional[in
     breakout_date_col = BREAKOUT_DATE_COLUMN_TEMPLATE.format(breakout_type=breakout_type)
     breakouts: dict[str, pd.Timestamp] = {}  # symbol -> date of the bar that broke out
     values: dict[str, float] = {}  # symbol -> average traded value in rupees
+    highs: dict[str, high52.High52] = {}  # symbol -> its 52-week high, for every stock
     candidates = set(eligible["symbol"].dropna().astype(str))
     currencies = dict(zip(df["symbol"].astype(str), df.get("currency", pd.Series(index=df.index, dtype=object))))
     # Every stock's prices, for its traded value; the swing scan reuses them.
@@ -416,6 +419,9 @@ def scan_breakouts(lower_window: Optional[int] = None, upper_window: Optional[in
         try:
             ticker = EquityTicker(symbol=symbol, fetch=False)
             hist = ticker.get_historical_data(years_ago=1)
+            measured = high52.measure(hist)
+            if measured is not None:
+                highs[symbol] = measured
             value = traded_value(hist)
             if value is not None:
                 rate = inr_rate(listing_currency(symbol, currencies.get(symbol)))
@@ -437,6 +443,8 @@ def scan_breakouts(lower_window: Optional[int] = None, upper_window: Optional[in
     thin = int(df[THIN_COLUMN].sum())
     if thin:
         logger.info(f"{thin} stocks trade below the volume floor of {floor / 1e7:g} crore a day")
+    df[HIGH52_COLUMN] = pd.to_numeric(df["symbol"].map({s: h.high for s, h in highs.items()}), errors="coerce")
+    df[BELOW_HIGH_COLUMN] = pd.to_numeric(df["symbol"].map({s: h.below for s, h in highs.items()}), errors="coerce")
     df[breakout_col] = df["symbol"].isin(list(breakouts))
     df[breakout_date_col] = pd.to_datetime(df["symbol"].map(breakouts))
     store.write_stocks(df)

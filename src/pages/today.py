@@ -198,6 +198,22 @@ def _since_last_run(data: dict[str, Any], watched: set[str]) -> None:
                 for stock in sorted(found.ended_breakouts, key=lambda s: s.symbol not in watched):
                     stock_link(stock.symbol, stock.name, watched)
 
+    near = views.near_high_rows(data["df"])
+    if near:
+        with ui.column().classes("ledger-section"):
+            ui.html("<h3>Near the 52-week high</h3>", sanitize=False)
+            ui.label("Within 10% of the year's highest price, closest first. In Indian studies this "
+                     "beat plain momentum.").classes("soft")
+            with table([("Stock", ""), ("F-Score", ""), ("Price", "num"), ("From high", "num")]):
+                for r in near:
+                    with row():
+                        with cell():
+                            stock_link(r["symbol"], r["name"], watched)
+                        with cell():
+                            score_cell(r["score"])
+                        text_cell(money(r["price"], r["symbol"], r["currency"]), "num")
+                        text_cell(f"{r['below']:.1f}% below", "num")
+
     sections = views.later_sections(found)
     ordered = views.ordered_score_changes(found, watched, hidden=views.thin_symbols(data["df"])) if found else []
     if "score_changes" in sections and ordered:

@@ -303,9 +303,12 @@ signal with the backtest before it changes what the Today page shows.
     The floor only bites on smaller lists (Smallcap 250 members also sit in the 500) or uploads;
     raise it to ₹10-20 crore if the Nifty 500 should be thinned.
 
-- [ ] **P5.3 Near the 52-week high (S)** `[code]` `[research]`
+- [x] **P5.3 Near the 52-week high (S)** `[code]` `[research]`
   - In India, closeness to the 52-week high gave a steadier extra return than plain momentum
     (SSRN 4587697, 2004-2023). Mark stocks within 10% of their 52-week high; prices already come in.
+  - Done 2026-12-24: `src/high52.py`. The breakout scan saves `high_52w` and `below_52w_high` for
+    every stock; Stocks has a Near high chip and a From high column, Today lists the closest ten
+    (thin stocks left out). On the Nifty 50, 22 of 50 were near their high.
 
 - [ ] **P5.4 Value plus momentum: the main pick (M)** `[research]`
   - Studies found F-Score screening improves value stocks, and adding momentum improves it further,

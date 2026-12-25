@@ -32,6 +32,7 @@ def write_sample_results() -> None:
         "current_price": [2472.3, 861.05, 401.2], "previous_close": [2450.0, 870.0, None],
         "market_capitalization": [8.9e12, 13.3e12, 5.0e12], "pe_ratio": [18.2, 19.5, 24.0],
         "price_to_book": [7.52, 2.18, 6.9], "currency": ["INR", "INR", "INR"],
+        "high_52w": [2600.0, 1000.0, None], "below_52w_high": [0.049, 0.139, None],
         "F-Score": [8, None, 3], "Weighted F-Score": [90.0, None, 30.0],
         "F-Score Status": ["8 of 9 passed", "Not applicable (bank, insurer or lender)", "3 of 9 passed"],
         **signals, "Signal Details": [json.dumps({"Positive ROA": "27.0%"}), None, None],
@@ -73,9 +74,9 @@ class TestPagesRender(unittest.TestCase):
         self.addCleanup(store.clear)
         self.addCleanup(config.set_uploaded_file_path, None)
         self.visit({
-            "/": ["Breakouts today", "Tata Consultancy Services", "Watching"],
-            "/stocks": ["All 3", "Breakouts 1", "F-Score 7+ 1", "Value 1", "3 of 3 stocks, 1 breakout"],
-            "/stocks?stock=TCS.NS": ["Strong finances: 8 of 9 checks pass", "P/B", "7.52"],
+            "/": ["Breakouts today", "Tata Consultancy Services", "Watching", "Near the 52-week high", "4.9% below"],
+            "/stocks": ["All 3", "Breakouts 1", "F-Score 7+ 1", "Value 1", "Near high 1", "3 of 3 stocks, 1 breakout"],
+            "/stocks?stock=TCS.NS": ["Strong finances: 8 of 9 checks pass", "P/B", "7.52", "52-week high", "4.9% below it"],
             "/stocks?stock=HDFCBANK.NS": ["HDFC Bank"],
             "/performance": ["Track record", "No breakouts recorded yet"],
             "/performance?tab=backtest": ["No backtest yet"],

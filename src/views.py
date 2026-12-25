@@ -16,7 +16,7 @@ from src.results import day_change, signal_rows
 from src.runner import LogLine, RunState
 
 STRONG, WEAK = 7, 4  # verdict bands on the 0-9 F-Score: 7-9 strong, 4-6 mixed, 0-3 weak
-CHIPS = ("all", "breakouts", "strong", "value", "watching", "thin")
+CHIPS = ("all", "breakouts", "strong", "value", "near_high", "watching", "thin")
 MAX_SCORE = 9
 
 
@@ -25,7 +25,7 @@ def score_bar_percent(score: float) -> float:
     return round(max(0.0, min(100.0, 100 * float(score) / MAX_SCORE)), 2)
 
 
-CHIP_LABELS = {"all": "All", "breakouts": "Breakouts", "strong": "F-Score 7+", "value": "Value",
+CHIP_LABELS = {"all": "All", "breakouts": "Breakouts", "strong": "F-Score 7+", "value": "Value", "near_high": "Near high",
                "watching": "Watching", "thin": "Thin trading"}
 MINUS = "\u2212"
 _DAY_FIRST = re.compile(r"^\d{1,2}[-/.]\d{1,2}[-/.]\d{4}")
@@ -124,7 +124,19 @@ def chip_filter(df: pd.DataFrame, chip: str, watched: set[str]) -> pd.DataFrame:
         return df[df["breakout"].eq(True)]
     if chip == "strong":
         return df[pd.to_numeric(df[F_SCORE_COLUMN], errors="coerce") >= STRONG]
+    if chip == "near_high":
+        return df[df["near_high"].eq(True)] if "near_high" in df.columns else df.iloc[0:0]
     return df[df["value"].eq(True)] if "value" in df.columns else df.iloc[0:0]
+
+
+def near_high_rows(df: pd.DataFrame, limit: int = 10) -> list[dict[str, Any]]:
+    """Stocks within 10% of their 52-week high, closest first; thin stocks left out."""
+    if df.empty or "near_high" not in df.columns:
+        return []
+    near = df[df["near_high"].eq(True) & ~df.get("thin", pd.Series(False, index=df.index)).eq(True)]
+    near = near.sort_values("below_52w_high", kind="stable")
+    return [{"symbol": r["symbol"], **_row_basics(r), "below": round(float(r["below_52w_high"]) * 100, 1)}
+            for _, r in near.head(limit).iterrows()]
 
 
 def chip_counts(df: pd.DataFrame, watched: set[str]) -> dict[str, int]:

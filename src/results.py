@@ -6,7 +6,7 @@ from typing import Any, Optional
 
 import pandas as pd
 
-from src import settings, store
+from src import high52, settings, store
 from src.config import (
     F_SCORE_COLUMN,
     F_SCORE_DETAILS_COLUMN,
@@ -19,7 +19,7 @@ from src.models import SIGNALS, with_standard_scores
 
 NUMBER_COLUMNS = [
     "current_price", "previous_close", "market_capitalization", "pe_ratio", "dividend_yield", "beta", F_SCORE_COLUMN,
-    WEIGHTED_SCORE_COLUMN, "price_to_book", "avg_traded_value",
+    WEIGHTED_SCORE_COLUMN, "price_to_book", "avg_traded_value", "high_52w", "below_52w_high",
 ]
 TEXT_COLUMNS = ["symbol", "name", "sector", "industry", F_SCORE_STATUS_COLUMN, "currency"]
 
@@ -42,6 +42,7 @@ def load_results() -> tuple[pd.DataFrame, pd.DataFrame]:
     df["breakout"] = df["Classic Breakout"].eq(True)
     df["thin"] = df["thin"].eq(True) if "thin" in df.columns else False
     df["value"] = cheapest_fifth(df["price_to_book"])
+    df["near_high"] = (df["below_52w_high"] <= high52.NEAR_WITHIN + 1e-9).fillna(False).astype(bool)
     # The scan keeps only lows below and highs above the last price, so the nearest are these.
     lows = swings[swings["Swing Type"] == "swing_low"].groupby("symbol")["Swing Price"].max()
     highs = swings[swings["Swing Type"] == "swing_high"].groupby("symbol")["Swing Price"].min()
@@ -152,6 +153,7 @@ def table_rows(df: pd.DataFrame, watched: Optional[set[str]] = None) -> list[dic
             "breakout_date": None if not r["breakout"] or pd.isna(date) else f"{date:%Y-%m-%d}",
             "pe": number(r["pe_ratio"], 1),
             "pb": number(r.get("price_to_book"), 2),
+            "from_high": None if pd.isna(r.get("below_52w_high")) else round(float(r["below_52w_high"]) * 100, 1),
             "currency": listing_currency(r["symbol"], r.get("currency")),
             "support": number(r["support"]),
             "resistance": number(r["resistance"]),
