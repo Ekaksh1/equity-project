@@ -287,7 +287,13 @@ class TestSettingsResults(StoreTest):
         store.write_swings(sample_swings(), db_path=self.db)
         data, name = page.all_results_file("xlsx")
         self.assertTrue(name.startswith("equity_results_") and name.endswith(".xlsx"))
-        self.assertEqual(data, store.export_workbook(db_path=self.db))
+        # Compare the sheets, not the bytes: an Excel file also stores the time it was made.
+        got = pd.read_excel(BytesIO(data), sheet_name=None)
+        want = pd.read_excel(BytesIO(store.export_workbook(db_path=self.db)), sheet_name=None)
+        self.assertEqual(list(got), list(want))
+        for sheet, frame in want.items():
+            self.assertFalse(frame.empty, sheet)
+            pd.testing.assert_frame_equal(got[sheet], frame)
 
     def test_csv_download_has_the_stocks(self):
         from src.pages import settings as page
