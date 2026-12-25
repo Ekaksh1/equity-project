@@ -345,9 +345,12 @@ signal with the backtest before it changes what the Today page shows.
   - [ ] **P5.6b Gross profitability** (gross profit / total assets): good India evidence (IIM
     Ahmedabad quality factor; Nifty 500 study 1996-2018). Show as a rank beside the F-Score,
     labelled not backtested, with a live record like the main pick's.
-  - [ ] **P5.6c Warning flags**: Altman Z-Score ("risk of trouble", moderate evidence) and Beneish
-    M-Score ("figures may be massaged", weak and unstable evidence). Flags only; they never change
-    the pick. Not for banks or lenders.
+  - [x] **P5.6c Altman Z-Score warning** ("weak balance sheet", moderate evidence): done 2026-12-25
+    (`src/distress.py`), shown below 1.1 in a stock's details and the watchlist; it never changes
+    the pick. Financial, power and property companies are left out. On the Nifty 500 it is known
+    for 355 of the 363 scored companies it applies to, and flags 26, including 3 of 49 main picks.
+  - [ ] **P5.6d Beneish M-Score warning** ("figures may be massaged"): weak and unstable evidence,
+    so low priority. A flag only, not for banks or lenders.
   - Skipped: Magic Formula (practitioner backtests only; gross profitability covers return on
     capital) and accruals (contradictory in India; the F-Score already checks cash flow vs profit).
   - Later: promoter pledged shares (strong risk evidence, Chauhan, Mishra & Spahr 2021) as an

@@ -99,6 +99,7 @@ equity-project/
 │   ├── data_check.py   # Weekly check that Yahoo still sends the fields the app reads
 │   ├── backtest.py     # Backtest of price signals on past prices
 │   ├── lowvol.py       # Monthly basket of the calmest stocks, for the backtest
+│   ├── distress.py     # Altman Z-Score: a warning for weak balance sheets
 │   ├── track.py        # Track record of breakouts and main picks against the Nifty 50
 │   ├── track_page.py   # The Track record tab
 │   ├── backtest_page.py # The Backtest tab
@@ -279,6 +280,11 @@ average assets, so each check needs three years of balance sheets.
 - **Main pick** is an F-Score of 7 or more, plus either value (cheapest fifth by P/B) or near the
   52-week high. It shows on Stocks only, as a chip and a reason line; it stays off Today until its
   live track record shows it works. A stock with an F-Score of 0-3 gets a weak warning.
+- **Weak balance sheet** warns in a stock's details and the watchlist when its Altman Z-Score is
+  below 1.1 (the version for non-manufacturers and emerging markets, from the latest year's
+  statements). Financial, power and property companies are left out. It is a reason to check the
+  debt, not a forecast: it also flags some large, steady companies, it cannot be backtested on
+  Yahoo's 4-5 years of statements, and it never changes the F-Score or the main pick.
 - **Near the 52-week high** means the last close is within 10% of the year's highest price (the
   day's high where known; a stock needs 200 days of prices). Studies of Indian stocks found it a
   steadier signal than plain momentum. The Stocks page has a Near high chip and a From high column;
