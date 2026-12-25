@@ -332,3 +332,79 @@ class StaleStoredTests(ScanPledgesTests):
         df = store.read_stocks().set_index("symbol")
         self.assertTrue(pd_isna(df.loc["B.NS", "Pledge quarter"]))
         self.assertEqual(df.loc["A.NS", "Pledge quarter"], "2026-09-30")
+
+
+class FinalReviewTests(ScanPledgesTests):
+    """Fixes from the whole-change review."""
+
+    def test_empty_table_and_nse_down_does_not_fail_the_step(self):
+        from unittest.mock import patch
+
+        from src import database, pipeline, store
+        with database.get_connection() as conn:
+            conn.execute("DELETE FROM pledges")
+        with patch.object(pledges, "refresh", side_effect=RuntimeError("NSE down")):
+            self.assertEqual(pipeline.scan_pledges(), 0)
+        self.assertTrue(store.read_stocks()["Promoter pledge"].isna().all())
+
+    def test_write_back_error_does_not_fail_the_step(self):
+        from unittest.mock import patch
+
+        from src import database, pipeline
+        with patch.object(pledges, "refresh", return_value={"read": 2, "skipped": 0, "failed": {}, "stopped": False}), \
+                patch.object(database, "latest_pledges", side_effect=RuntimeError("database locked")):
+            self.assertEqual(pipeline.scan_pledges(), 2)
+
+    def test_promoter_context_without_a_figure_is_unreadable(self):
+        xml = ('<xbrli:context id="ShareholdingOfPromoterAndPromoterGroup_ContextI"/>'
+               '<in-bse-shp:NumberOfShares contextRef="ShareholdingOfPromoterAndPromoterGroup_ContextI" xsi:nil="true"/>'
+               + NO_PROMOTER_XML)
+        self.assertIsNone(pledges.read_filing(xml, QUARTER))
+
+
+class CheckAgainTests(unittest.TestCase):
+    """A stock with no usable filing is asked again after CHECK_AGAIN_DAYS, not every run."""
+
+    TODAY = date(2026, 12, 25)
+
+    def setUp(self):
+        import tempfile
+        from unittest.mock import patch
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = Path(tmp.name) / "history.db"
+        p = patch.object(pledges, "_pause", lambda: None)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def run_twice(self, nse, symbol, days_between=1):
+        from datetime import timedelta
+        pledges.refresh([symbol], self.TODAY, session=nse, db_path=self.db)
+        pledges.refresh([symbol], self.TODAY + timedelta(days=days_between), session=nse, db_path=self.db)
+
+    def test_no_filings_waits(self):
+        nse = FakeNse({"EMBASSY": []})
+        self.run_twice(nse, "EMBASSY.NS")
+        self.assertEqual(nse.asked, ["EMBASSY"])
+
+    def test_stale_filing_waits(self):
+        nse = FakeNse({"ABBOTINDIA": [row("31-DEC-2018")]})
+        self.run_twice(nse, "ABBOTINDIA.NS")
+        self.assertEqual(nse.asked, ["ABBOTINDIA"])
+
+    def test_unreadable_filing_waits(self):
+        nse = FakeNse({"X": [row("30-SEP-2026")]})
+        nse.text = lambda url: "<html/>"
+        with self.assertLogs("src.pledges", "WARNING"):
+            self.run_twice(nse, "X.NS")
+        self.assertEqual(nse.asked, ["X"])
+
+    def test_asked_again_after_the_wait(self):
+        nse = FakeNse({"EMBASSY": []})
+        self.run_twice(nse, "EMBASSY.NS", days_between=pledges.CHECK_AGAIN_DAYS + 1)
+        self.assertEqual(nse.asked, ["EMBASSY", "EMBASSY"])
+
+    def test_refusal_is_not_a_check(self):
+        nse = FakeNse(refuse={"A"})
+        self.run_twice(nse, "A.NS")
+        self.assertEqual(nse.asked, ["A", "A"])

@@ -520,14 +520,24 @@ def scan_pledges() -> int:
                     + (", stopped early" if result["stopped"] else ""))
     except Exception as e:
         logger.error(f"Pledges: could not check NSE: {e}")
-    latest = database.latest_pledges().set_index("symbol")
-    today = date.today()
-    latest = latest[[pledges.is_current(date.fromisoformat(q), today) for q in latest["quarter"]]]
-    shares = (latest["pledged_shares"] / latest["promoter_shares"]).where(latest["promoter_shares"] > 0)
-    df[PLEDGE_COLUMN] = pd.to_numeric(df["symbol"].map(shares), errors="coerce").astype(float)
-    df[PLEDGE_QUARTER_COLUMN] = df["symbol"].map(latest["quarter"]).astype(object)
-    df[PLEDGE_KIND_COLUMN] = df["symbol"].map(latest["kind"]).astype(object)
-    store.write_stocks(df)
+    try:
+        latest = database.latest_pledges().set_index("symbol")
+        today = date.today()
+
+        def current(quarter: Any) -> bool:
+            try:
+                return pledges.is_current(date.fromisoformat(str(quarter)), today)
+            except ValueError:
+                return False
+
+        latest = latest[latest["quarter"].map(current).astype(bool)]
+        shares = (latest["pledged_shares"] / latest["promoter_shares"]).where(latest["promoter_shares"] > 0)
+        df[PLEDGE_COLUMN] = pd.to_numeric(df["symbol"].map(shares), errors="coerce").astype(float)
+        df[PLEDGE_QUARTER_COLUMN] = df["symbol"].map(latest["quarter"]).astype(object)
+        df[PLEDGE_KIND_COLUMN] = df["symbol"].map(latest["kind"]).astype(object)
+        store.write_stocks(df)
+    except Exception as e:  # the warning is extra: it must never fail the run
+        logger.error(f"Pledges: could not write the pledge figures: {e}")
     return read
 
 

@@ -26,6 +26,7 @@ HIGH_AT = 0.25  # a pledged share of promoter holdings at or above this is calle
 DUE_DAYS = 95  # companies file each quarter; look for a new filing once the newest stored is older
 MAX_REFUSALS = 3  # NSE refusing this many stocks in a row stops the step
 STALE_DAYS = 365  # a newest filing older than this is out of date, not today's pledge
+CHECK_AGAIN_DAYS = 30  # a stock with no usable filing is asked about again after this
 
 NSE = "https://www.nseindia.in"  # NSE moved here from nseindia.com in 2026
 _PAGE = NSE + "/companies-listing/corporate-filings-shareholding-pattern"
@@ -63,8 +64,10 @@ def read_filing(xml: str, quarter: date) -> Optional[Filing]:
     """The promoter holding and pledge in one filing, or None when it has no promoter figures."""
     promoter = _fact(xml, "NumberOfShares")
     if promoter is None:
-        # A real filing with no promoter group (HDFC Bank, ITC, L&T...) has no promoters to pledge.
-        return Filing(quarter, 0.0, 0.0, "pledged") if "<in-bse-shp:NumberOfShares" in xml else None
+        # A real filing with no promoter group at all (HDFC Bank, ITC, L&T...) has no promoters to
+        # pledge. One that names the group but gives no figure cannot be read.
+        names_group = any(context in xml for context in _PROMOTER_CONTEXTS)
+        return Filing(quarter, 0.0, 0.0, "pledged") if "<in-bse-shp:NumberOfShares" in xml and not names_group else None
     for tag, kind in _PLEDGED_TAGS:
         pledged = _fact(xml, tag)
         if pledged is not None:
@@ -148,10 +151,17 @@ def refresh(symbols: list[str], today: date, session: Any = None,
     from src import database
 
     result: dict[str, Any] = {"read": 0, "skipped": 0, "failed": {}, "stopped": False}
-    latest = {r["symbol"]: date.fromisoformat(r["quarter"]) for r in database.latest_pledges(db_path).to_dict("records")}
+    latest: dict[str, date] = {}
+    for r in database.latest_pledges(db_path).to_dict("records"):
+        try:
+            latest[r["symbol"]] = date.fromisoformat(r["quarter"])
+        except (TypeError, ValueError):
+            continue
+    checked = database.pledge_checks(db_path)
     refusals = 0
     for symbol in symbols:
-        if not symbol.endswith(".NS") or not is_due(latest.get(symbol), today):
+        recently_checked = symbol in checked and today - checked[symbol] <= timedelta(days=CHECK_AGAIN_DAYS)
+        if not symbol.endswith(".NS") or not is_due(latest.get(symbol), today) or recently_checked:
             result["skipped"] += 1
             continue
         try:
@@ -160,16 +170,20 @@ def refresh(symbols: list[str], today: date, session: Any = None,
             rows = [(q, r) for r in session.filings(symbol[:-3]) if (q := _quarter(r))
                     and str(r.get("xbrl", "")).endswith(".xml")]
             refusals = 0
-            if rows:
+            if not rows:
+                database.mark_pledge_checked(symbol, today, db_path=db_path)
+            else:
                 quarter, newest = max(rows, key=lambda item: item[0])
                 if not is_current(quarter, today):
                     result["skipped"] += 1
+                    database.mark_pledge_checked(symbol, today, db_path=db_path)
                     logger.info(f"Pledges: {symbol}'s newest NSE filing is from {quarter:%b %Y}, so it is left out")
                 elif quarter not in database.stored_quarters(symbol, db_path):
                     _pause()
                     filing = read_filing(session.text(newest["xbrl"]), quarter)
                     if filing is None:
                         result["failed"][symbol] = "no promoter figures in the filing"
+                        database.mark_pledge_checked(symbol, today, db_path=db_path)
                         logger.warning(f"Pledges: no promoter figures in {symbol}'s {quarter:%b %Y} filing")
                     else:
                         database.save_pledge(symbol, filing, db_path=db_path)

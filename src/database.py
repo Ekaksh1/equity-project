@@ -74,6 +74,10 @@ CREATE TABLE IF NOT EXISTS pledges (  -- slow to rebuild: never cleared with the
     read_at TEXT NOT NULL,
     PRIMARY KEY (symbol, quarter)
 );
+CREATE TABLE IF NOT EXISTS pledge_checks (  -- stocks NSE had no usable filing for, and when
+    symbol TEXT PRIMARY KEY,
+    checked_at TEXT NOT NULL     -- a date, e.g. 2026-12-25
+);
 CREATE TABLE IF NOT EXISTS signals (
     symbol TEXT NOT NULL,
     signal_date TEXT NOT NULL,   -- breakout: its price bar; main pick: the day of the run
@@ -397,6 +401,26 @@ def latest_pledges(db_path: Optional[Union[str, Path]] = None) -> pd.DataFrame:
         return pd.read_sql_query(
             f"SELECT {columns} FROM pledges p WHERE quarter = "
             "(SELECT MAX(quarter) FROM pledges q WHERE q.symbol = p.symbol) ORDER BY symbol", conn)
+
+
+def mark_pledge_checked(symbol: str, day: date, db_path: Optional[Union[str, Path]] = None) -> None:
+    """Note that NSE had no usable filing for the stock on this day."""
+    init_schema(db_path)
+    with get_connection(db_path) as conn:
+        conn.execute("INSERT OR REPLACE INTO pledge_checks (symbol, checked_at) VALUES (?, ?)", (symbol, day.isoformat()))
+
+
+def pledge_checks(db_path: Optional[Union[str, Path]] = None) -> dict[str, date]:
+    init_schema(db_path)
+    with get_connection(db_path) as conn:
+        rows = conn.execute("SELECT symbol, checked_at FROM pledge_checks").fetchall()
+    found = {}
+    for row in rows:
+        try:
+            found[row["symbol"]] = date.fromisoformat(row["checked_at"])
+        except (TypeError, ValueError):
+            continue
+    return found
 
 
 def stored_quarters(symbol: str, db_path: Optional[Union[str, Path]] = None) -> set[date]:
