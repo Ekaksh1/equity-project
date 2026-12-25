@@ -260,6 +260,9 @@ class _StocksView:
                 ui.label(f"Main pick: {reason}").style(f"color: {theme.COLOURS['accent']}; font-weight: 600")
             if views.is_weak(stock.get(F_SCORE_COLUMN)):
                 ui.label(views.WEAK_WARNING).classes("down")
+            distress = views.distress_warning(stock)
+            if distress:
+                ui.label(distress).classes("down")
             chart = ui.column().classes("w-full items-center")
             with chart:
                 ui.spinner(size="md")
@@ -315,6 +318,7 @@ def _figures(stock: pd.Series, symbol: str) -> None:
         ("52-week high", _high_text(stock, price)),
         ("Dividend yield", plain(stock.get("dividend_yield"), "%")),
         ("Traded value", views.traded_value_text(stock.get("avg_traded_value"), stock.get("thin"))),
+        ("Altman Z-Score", views.z_score_text(stock)),
         ("Beta", plain(stock.get("beta"))),
         ("Support", price(stock.get("support"))),
         ("Resistance", price(stock.get("resistance"))),

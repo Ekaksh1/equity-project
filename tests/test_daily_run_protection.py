@@ -67,9 +67,9 @@ def fake_ticker(info=None, statements=None, years=2, hist=True):
     ticker.history.return_value = pd.DataFrame(
         {c: [1.0] for c in data_check.PRICE_COLUMNS}) if hist else pd.DataFrame()
     rows = statements or {
-        "financials": ["Net Income", "Cost Of Revenue", "Total Revenue"],
+        "financials": ["Net Income", "Cost Of Revenue", "Total Revenue", "EBIT"],
         "balance_sheet": ["Total Assets", "Current Assets", "Current Liabilities", "Ordinary Shares Number",
-                          "Long Term Debt And Capital Lease Obligation"],
+                          "Long Term Debt And Capital Lease Obligation", "Retained Earnings", "Total Liabilities Net Minority Interest", "Stockholders Equity"],
         "cashflow": ["Operating Cash Flow"],
     }
     for name, index in rows.items():
@@ -95,9 +95,10 @@ class TestDataCheck(unittest.TestCase):
         self.assertEqual(self.check(fake_ticker()), [])
 
     def test_a_renamed_row_is_reported(self):
-        rows = {"financials": ["Net Income", "Cost Of Revenue", "Revenue From Operations"],
+        rows = {"financials": ["Net Income", "Cost Of Revenue", "Revenue From Operations", "EBIT"],
                 "balance_sheet": ["Total Assets", "Current Assets", "Current Liabilities", "Ordinary Shares Number",
-                                  "Long Term Debt"], "cashflow": ["Operating Cash Flow"]}
+                                  "Long Term Debt", "Retained Earnings", "Total Liabilities Net Minority Interest", "Stockholders Equity"],
+                "cashflow": ["Operating Cash Flow"]}
         problems = self.check(fake_ticker(statements=rows))
         self.assertEqual(problems, ["financials has no Total Revenue or Operating Revenue row"])
 

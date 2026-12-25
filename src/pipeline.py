@@ -8,7 +8,7 @@ from typing import Any, Callable, Iterable, Iterator, Optional, Union
 import pandas as pd
 from tqdm import tqdm
 
-from src import high52, history, settings, store
+from src import distress, high52, history, settings, store
 from src.config import (
     BREAKOUT_DATE_COLUMN_TEMPLATE,
     BREAKOUT_TYPE_COLUMN_TEMPLATE,
@@ -22,6 +22,7 @@ from src.config import (
     LEGACY_SCORE_COLUMN,
     PIOTROSKI_F1_SCORE_DATE_COLUMN,
     WEIGHTED_SCORE_COLUMN,
+    Z_SCORE_COLUMN,
     get_current_csv_file,
     get_logger,
     set_uploaded_file_path,
@@ -289,7 +290,7 @@ def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
 
     signal_cols = {name: F_SCORE_SIGNAL_COLUMN_TEMPLATE.format(signal=name) for name in SIGNALS}
     score_cols = [F_SCORE_COLUMN, WEIGHTED_SCORE_COLUMN, PIOTROSKI_F1_SCORE_DATE_COLUMN, *signal_cols.values(),
-                  F_SCORE_DETAILS_COLUMN]
+                  F_SCORE_DETAILS_COLUMN, Z_SCORE_COLUMN]
     for col in [*score_cols, F_SCORE_STATUS_COLUMN]:
         df[col] = df[col].astype(object) if col in df.columns else pd.Series(None, index=df.index, dtype=object)
 
@@ -301,6 +302,7 @@ def calculate_f1_scores(mcap_threshold: Optional[float] = None) -> int:
         for name, result in analysis.signals.items():
             df.loc[idx, signal_cols[name]] = {True: "pass", False: "fail", None: "unknown"}[result]
         df.loc[idx, F_SCORE_DETAILS_COLUMN] = json.dumps(analysis.details)
+        df.loc[idx, Z_SCORE_COLUMN] = distress.z_score(analysis.financial_data)
         if analysis.f_score is not None:
             df.loc[idx, F_SCORE_COLUMN] = analysis.standard_score
             df.loc[idx, WEIGHTED_SCORE_COLUMN] = analysis.f_score

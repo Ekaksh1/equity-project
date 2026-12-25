@@ -23,11 +23,12 @@ BANKS = {"HDFCBANK.NS"}  # banks get no F-Score, so their statements are not che
 INFO_FIELDS = ("longName", "sector", "industry", "marketCap", "trailingPE")
 PRICE_FIELDS = ("currentPrice", "previousClose")  # either will do
 PRICE_COLUMNS = ("Open", "High", "Low", "Close", "Volume")
-# Rows the F-Score reads; a tuple means any one of those names.
+# Rows the F-Score and the Altman Z-Score read; a tuple means any one of those names.
 STATEMENT_ROWS: dict[str, tuple] = {
-    "financials": ("Net Income", "Cost Of Revenue", REVENUE_ROWS),
+    "financials": ("Net Income", "Cost Of Revenue", REVENUE_ROWS, "EBIT"),
     "balance_sheet": ("Total Assets", "Current Assets", "Current Liabilities", "Ordinary Shares Number",
-                      LONG_TERM_DEBT_ROWS),
+                      LONG_TERM_DEBT_ROWS, "Retained Earnings", "Total Liabilities Net Minority Interest",
+                      "Stockholders Equity"),
     "cashflow": ("Operating Cash Flow",),
 }
 CHECK_EVERY = timedelta(days=7)

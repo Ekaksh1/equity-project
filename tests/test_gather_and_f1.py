@@ -75,6 +75,7 @@ class TestF1Cutoff(unittest.TestCase):
             scored = []
 
             class FakeAnalysis:
+                financial_data: dict = {}
                 def __init__(self, symbol):
                     scored.append(symbol)
                     self.f_score, self.standard_score, self.signals, self.details, self.status = 50.0, 5, {}, {}, "ok"

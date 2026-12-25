@@ -54,6 +54,8 @@ WEIGHTED_SCORE_COLUMN: str = "Weighted F-Score"
 LEGACY_SCORE_COLUMN: str = "Piotroski F1 Score"
 PIOTROSKI_F1_SCORE_DATE_COLUMN: str = "Piotroski F1 Score Date"
 F_SCORE_STATUS_COLUMN: str = "F-Score Status"
+# How thin the financial cushion is (src/distress.py); low is weak. Empty when not known.
+Z_SCORE_COLUMN: str = "Altman Z-Score"
 F_SCORE_SIGNAL_COLUMN_TEMPLATE: str = "Signal: {signal}"
 # JSON of the figures behind each signal, for the details view (left out of downloads).
 F_SCORE_DETAILS_COLUMN: str = "Signal Details"

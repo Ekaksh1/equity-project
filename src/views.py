@@ -9,8 +9,9 @@ from typing import Any, Optional
 
 import pandas as pd
 
+from src import distress
 from src.changes import RunChanges
-from src.config import F_SCORE_COLUMN, F_SCORE_NOT_APPLICABLE, F_SCORE_STATUS_COLUMN
+from src.config import F_SCORE_COLUMN, F_SCORE_NOT_APPLICABLE, F_SCORE_STATUS_COLUMN, Z_SCORE_COLUMN
 from src.models import SIGNALS
 from src.results import day_change, signal_rows
 from src.runner import LogLine, RunState
@@ -139,6 +140,36 @@ def is_weak(score: Any) -> bool:
     return not _missing(score) and float(score) < WEAK
 
 
+def _signed(value: float) -> str:
+    return f"{value:.2f}".replace("-", MINUS)
+
+
+def _z_score(stock: pd.Series) -> Optional[float]:
+    """The stock's Altman Z-Score, or None when it is not known or not used for this kind of company."""
+    value = stock.get(Z_SCORE_COLUMN)
+    if _missing(value) or not distress.applies(stock.get("sector"), stock.get("name")):
+        return None
+    return float(value)
+
+
+def distress_warning(stock: pd.Series) -> str:
+    """'Weak balance sheet: low Altman Z-Score (0.53)', or empty when there is nothing to warn about."""
+    score = _z_score(stock)
+    if score is None or score >= distress.WEAK_BELOW:
+        return ""
+    return f"Weak balance sheet: low Altman Z-Score ({_signed(score)})"
+
+
+def z_score_text(stock: pd.Series) -> str:
+    """The Z-Score for the figures list; empty when it is not known."""
+    if not distress.applies(stock.get("sector"), stock.get("name")):
+        return "Not used for this kind of company"
+    score = _z_score(stock)
+    if score is None:
+        return ""
+    return _signed(score) + (f", weak below {distress.WEAK_BELOW}" if score < distress.WEAK_BELOW else "")
+
+
 def _flag(df: pd.DataFrame, column: str) -> pd.Series:
     return df[column].eq(True) if column in df.columns else pd.Series(False, index=df.index)
 
@@ -230,10 +261,10 @@ def watch_rows(watchlist: pd.DataFrame, df: Optional[pd.DataFrame]) -> list[dict
             basics = _row_basics(stock)
             score_text = f"F-Score {basics['score']:g}" if basics["score"] is not None else (table_label(stock) or "")
             rows.append({"symbol": symbol, **basics, "score_text": score_text, "note": note, "missing": False,
-                         "weak": is_weak(basics["score"])})
+                         "weak": is_weak(basics["score"]), "distress": distress_warning(stock)})
         else:
             rows.append({"symbol": symbol, "name": "", "score": None, "price": None, "day": None, "currency": None,
-                         "score_text": "", "note": note, "missing": True, "weak": False})
+                         "score_text": "", "note": note, "missing": True, "weak": False, "distress": ""})
     return rows
 
 
