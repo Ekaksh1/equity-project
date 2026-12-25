@@ -138,7 +138,7 @@ def _work(step: Optional[int], csv_path: Optional[Path]) -> None:
                 failures = result["step0_failed"]
                 outcome["summary"] = (
                     f"{result['step1_f1_scores']} stocks scored, {result['step2_breakouts']} breakouts, "
-                    f"{result['step3_swings']} swing levels"
+                    f"{result['step3_swings']} swing levels, {result['step4_pledges']} pledges read"
                 )
             else:
                 outcome["summary"] = f"{run_step(step, csv_path, failures=failures, source='dashboard')} records"

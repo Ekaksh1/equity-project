@@ -8,7 +8,7 @@ The app has four pages, in a dark grey theme with its fonts kept in `static/font
 looks the same offline:
 
 - **Today** (`/`): when the last run was and when the next is, with **Run now**. During a run
-  started there, each of the four steps shows as waiting, running, done or failed, with its
+  started there, each of the five steps shows as waiting, running, done or failed, with its
   time and a live **Log**. Then: what changed since the run before; the stocks closest to
   their 52-week high; today's breakouts (new ones marked; the backtest found no edge in them); the biggest F-Score
   changes; your watchlist; and the track record so far.
@@ -57,6 +57,7 @@ python run.py --mode cli --step 0 --csv-file sample_stocks.csv  # Gather equity 
 python run.py --mode cli --step 1  # Calculate F1 scores
 python run.py --mode cli --step 2  # Scan breakout patterns
 python run.py --mode cli --step 3  # Scan swing highs/lows
+python run.py --mode cli --step 4  # Read promoter pledges from NSE
 
 # Try other scan settings for one run (saved settings stay as they are)
 python run.py --mode cli --fscore-cutoff 6 --swing-window 3
@@ -101,6 +102,7 @@ equity-project/
 │   ├── backtest.py     # Backtest of price signals on past prices
 │   ├── lowvol.py       # Monthly basket of the calmest stocks, for the backtest
 │   ├── distress.py     # Altman Z-Score: a warning for weak balance sheets
+│   ├── pledges.py      # Promoter pledges from NSE shareholding filings: a risk warning
 │   ├── track.py        # Track record of breakouts and main picks against the Nifty 50
 │   ├── track_page.py   # The Track record tab
 │   ├── backtest_page.py # The Backtest tab
@@ -286,6 +288,14 @@ average assets, so each check needs three years of balance sheets.
   statements). Financial, power and property companies are left out. It is a reason to check the
   debt, not a forecast: it also flags some large, steady companies, it cannot be backtested on
   Yahoo's 4-5 years of statements, and it never changes the F-Score or the main pick.
+- **Promoter pledge** warns in a stock's details and the watchlist when promoters have pledged
+  25% or more of their shares. A price fall can force lenders to sell pledged shares, and Indian
+  studies link high pledging to crashes. The figure comes from each NSE stock's latest quarterly
+  shareholding filing (`nseindia.in`), read by the run's Pledges step and kept in the database by
+  quarter; clearing results keeps it. A stock is read again 95 days after its last quarter, so
+  most runs read none. Older filings (before about 2023) count other encumbered shares too, and
+  say "pledged or otherwise tied up". If NSE cannot be reached, the step keeps the stored
+  figures and the run goes on. It never changes the F-Score or the main pick.
 - **Near the 52-week high** means the last close is within 10% of the year's highest price (the
   day's high where known; a stock needs 200 days of prices). Studies of Indian stocks found it a
   steadier signal than plain momentum. The Stocks page has a Near high chip and a From high column;

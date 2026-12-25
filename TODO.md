@@ -354,10 +354,17 @@ signal with the backtest before it changes what the Today page shows.
     for 355 of the 363 scored companies it applies to, and flags 26, including 3 of 49 main picks.
   - [ ] **P5.6d Beneish M-Score warning** ("figures may be massaged"): weak and unstable evidence,
     so low priority. A flag only, not for banks or lenders.
-  - Skipped: Magic Formula (practitioner backtests only; gross profitability covers return on
-    capital) and accruals (contradictory in India; the F-Score already checks cash flow vs profit).
-  - Later: promoter pledged shares (strong risk evidence, Chauhan, Mishra & Spahr 2021) as an
-    exclusion flag. Yahoo does not give it, so it needs another source, as P2.7 does.
+  - Skipped: Magic Formula (practitioner backtests only) and accruals (contradictory in India; the F-Score already checks cash flow vs profit).
+  - [x] **Promoter pledge warning** (strong risk evidence, Chauhan, Mishra & Spahr 2021): done
+    2026-12-25 (`src/pledges.py`, run step 4 "Pledges"). Read from each NSE stock's quarterly
+    shareholding filing (XBRL), since NSE's own pledge page now returns nothing. Warns at 25% or
+    more in a stock's details and the watchlist; never changes the pick. First read of the Nifty
+    500: 12.5 minutes, 472 stocks with a figure, 23 with no promoters (HDFC Bank, ITC, L&T...),
+    4 blank (2 REITs, and Abbott India and MCX, whose newest NSE filing is from 2018). 12 warn,
+    led by Mphasis 100%, Afcons 100%, Cohance 95%, JP Power 73%.
+  - [ ] **P5.6e Backtest the pledge warning** on 2018-2022: do stocks at 25% or more do worse over
+    the next quarter than the average stock? Needs every quarter for the Nifty 500 (about 37
+    filings a stock, 3-4 hours once). Filings before about 2023 count other encumbered shares too.
   - India sources: [Joshipura & Joshipura 2020](https://www.businessperspectives.org/images/pdf/applications/publishing/templates/article/assets/13547/IMFI_2020_02_Joshipura.pdf),
     [NSE low-risk paper 2012](https://nsearchives.nseindia.com/research/content/RP_1_Feb2012.pdf),
     [IIMA quality factor](https://www.iima.ac.in/publication/performance-quality-factor-indian-equity-market),

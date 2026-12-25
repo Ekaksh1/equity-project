@@ -56,6 +56,11 @@ PIOTROSKI_F1_SCORE_DATE_COLUMN: str = "Piotroski F1 Score Date"
 F_SCORE_STATUS_COLUMN: str = "F-Score Status"
 # How thin the financial cushion is (src/distress.py); low is weak. Empty when not known.
 Z_SCORE_COLUMN: str = "Altman Z-Score"
+# Promoter shares pledged, as a fraction (src/pledges.py), the filing's quarter (ISO date) and its kind:
+# "pledged", or "encumbered" for older filings that count other encumbrances too. Empty when not known.
+PLEDGE_COLUMN: str = "Promoter pledge"
+PLEDGE_QUARTER_COLUMN: str = "Pledge quarter"
+PLEDGE_KIND_COLUMN: str = "Pledge kind"
 F_SCORE_SIGNAL_COLUMN_TEMPLATE: str = "Signal: {signal}"
 # JSON of the figures behind each signal, for the details view (left out of downloads).
 F_SCORE_DETAILS_COLUMN: str = "Signal Details"

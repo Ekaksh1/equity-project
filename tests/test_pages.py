@@ -25,7 +25,7 @@ class PageModuleTests(unittest.TestCase):
 
     def test_step_buttons_are_named(self):
         from src.pipeline import STEP_NAMES
-        self.assertEqual(list(STEP_NAMES.values()), ["Company info", "F-Scores", "Breakouts", "Swing levels"])
+        self.assertEqual(list(STEP_NAMES.values()), ["Company info", "F-Scores", "Breakouts", "Swing levels", "Pledges"])
         self.assertIn("STEP_NAMES.items()", Path(__file__).resolve().parent.parent.joinpath("src/pages/settings.py").read_text(encoding="utf-8"))
 
     def test_close_then_awaits_the_action(self):

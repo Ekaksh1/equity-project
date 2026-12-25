@@ -263,6 +263,9 @@ class _StocksView:
             distress = views.distress_warning(stock)
             if distress:
                 ui.label(distress).classes("down")
+            pledge = views.pledge_warning(stock)
+            if pledge:
+                ui.label(pledge).classes("down")
             chart = ui.column().classes("w-full items-center")
             with chart:
                 ui.spinner(size="md")
@@ -319,6 +322,7 @@ def _figures(stock: pd.Series, symbol: str) -> None:
         ("Dividend yield", plain(stock.get("dividend_yield"), "%")),
         ("Traded value", views.traded_value_text(stock.get("avg_traded_value"), stock.get("thin"))),
         ("Altman Z-Score", views.z_score_text(stock)),
+        ("Promoter pledge", views.pledge_text(stock)),
         ("Beta", plain(stock.get("beta"))),
         ("Support", price(stock.get("support"))),
         ("Resistance", price(stock.get("resistance"))),

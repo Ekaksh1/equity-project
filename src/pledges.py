@@ -25,6 +25,7 @@ logger = get_logger(__name__)
 HIGH_AT = 0.25  # a pledged share of promoter holdings at or above this is called high
 DUE_DAYS = 95  # companies file each quarter; look for a new filing once the newest stored is older
 MAX_REFUSALS = 3  # NSE refusing this many stocks in a row stops the step
+STALE_DAYS = 365  # a newest filing older than this is out of date, not today's pledge
 
 NSE = "https://www.nseindia.in"  # NSE moved here from nseindia.com in 2026
 _PAGE = NSE + "/companies-listing/corporate-filings-shareholding-pattern"
@@ -62,7 +63,8 @@ def read_filing(xml: str, quarter: date) -> Optional[Filing]:
     """The promoter holding and pledge in one filing, or None when it has no promoter figures."""
     promoter = _fact(xml, "NumberOfShares")
     if promoter is None:
-        return None
+        # A real filing with no promoter group (HDFC Bank, ITC, L&T...) has no promoters to pledge.
+        return Filing(quarter, 0.0, 0.0, "pledged") if "<in-bse-shp:NumberOfShares" in xml else None
     for tag, kind in _PLEDGED_TAGS:
         pledged = _fact(xml, tag)
         if pledged is not None:
@@ -75,6 +77,11 @@ def share(filing: Filing) -> Optional[float]:
     if filing.promoter_shares <= 0:
         return None
     return filing.pledged_shares / filing.promoter_shares
+
+
+def is_current(quarter: date, today: date) -> bool:
+    """Whether a filing is recent enough to stand for the pledge today."""
+    return today - quarter <= timedelta(days=STALE_DAYS)
 
 
 def is_due(latest: Optional[date], today: date) -> bool:
@@ -155,11 +162,15 @@ def refresh(symbols: list[str], today: date, session: Any = None,
             refusals = 0
             if rows:
                 quarter, newest = max(rows, key=lambda item: item[0])
-                if quarter not in database.stored_quarters(symbol, db_path):
+                if not is_current(quarter, today):
+                    result["skipped"] += 1
+                    logger.info(f"Pledges: {symbol}'s newest NSE filing is from {quarter:%b %Y}, so it is left out")
+                elif quarter not in database.stored_quarters(symbol, db_path):
                     _pause()
                     filing = read_filing(session.text(newest["xbrl"]), quarter)
                     if filing is None:
                         result["failed"][symbol] = "no promoter figures in the filing"
+                        logger.warning(f"Pledges: no promoter figures in {symbol}'s {quarter:%b %Y} filing")
                     else:
                         database.save_pledge(symbol, filing, db_path=db_path)
                         result["read"] += 1

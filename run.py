@@ -9,7 +9,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-STEP_NAMES = {0: "Step0", 1: "Step1", 2: "Step2", 3: "Step3"}
+STEP_NAMES = {0: "Step0", 1: "Step1", 2: "Step2", 3: "Step3", 4: "Step4"}
 
 
 def validate_project_structure() -> tuple[bool, list[str]]:
@@ -40,7 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--install-schedule", action="store_true", help="Turn on the daily automatic run (Windows Task Scheduler)")
     parser.add_argument("--remove-schedule", action="store_true", help="Turn off the daily automatic run")
-    parser.add_argument("--step", type=int, choices=list(STEP_NAMES.keys()), help="Run specific pipeline step (0-3)")
+    parser.add_argument("--step", type=int, choices=list(STEP_NAMES.keys()), help="Run specific pipeline step (0-4; 4 reads promoter pledges from NSE)")
     parser.add_argument("--csv-file", type=str, help="Path to CSV file with stock symbols")
     parser.add_argument(
         "--list", choices=["nifty50", "niftynext50", "nifty100", "nifty200", "nifty500", "niftymidcap150", "niftysmallcap250"],

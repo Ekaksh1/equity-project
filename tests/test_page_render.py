@@ -37,6 +37,8 @@ def write_sample_results() -> None:
         "F-Score Status": ["8 of 9 passed", "Not applicable (bank, insurer or lender)", "3 of 9 passed"],
         **signals, "Signal Details": [json.dumps({"Positive ROA": "27.0%"}), None, None],
         "Classic Breakout": [True, False, False], "Classic Breakout Date": [pd.Timestamp("2026-12-22"), None, None],
+        "Promoter pledge": [0.32, None, 0.008], "Pledge quarter": ["2026-09-30", None, "2022-09-30"],
+        "Pledge kind": ["pledged", None, "encumbered"],
     }))
     store.write_swings(pd.DataFrame({
         "symbol": ["TCS.NS"], "Date": ["2026-10-01 00:00:00+05:30"], "Swing Type": ["swing_low"], "Swing Price": [2400.0],
@@ -76,7 +78,10 @@ class TestPagesRender(unittest.TestCase):
         self.visit({
             "/": ["Breakouts today", "Tata Consultancy Services", "Watching", "Near the 52-week high", "4.9% below"],
             "/stocks": ["All 3", "Breakouts 1", "F-Score 7+ 1", "Value 1", "Near high 1", "Main pick 1", "3 of 3 stocks, 1 breakout"],
-            "/stocks?stock=TCS.NS": ["Strong finances: 8 of 9 checks pass", "P/B", "7.52", "52-week high", "4.9% below it", "F-Score 8, "],
+            "/stocks?stock=TCS.NS": ["Strong finances: 8 of 9 checks pass", "P/B", "7.52", "52-week high", "4.9% below it", "F-Score 8, ",
+                                     "Promoters have pledged 32% of their shares (Sep 2026)", "Promoter pledge",
+                                     "32% of promoter shares pledged (Sep 2026)"],
+            "/stocks?stock=ITC.NS": ["0.8% of promoter shares pledged or otherwise tied up (Sep 2022)"],
             "/stocks?stock=HDFCBANK.NS": ["HDFC Bank"],
             "/performance": ["Track record", "No breakouts recorded yet"],
             "/performance?tab=backtest": ["No backtest yet"],

@@ -2,13 +2,14 @@ import json
 import os
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import date
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Optional, Union
 
 import pandas as pd
 from tqdm import tqdm
 
-from src import distress, high52, history, settings, store
+from src import database, distress, high52, history, pledges, settings, store
 from src.config import (
     BREAKOUT_DATE_COLUMN_TEMPLATE,
     BREAKOUT_TYPE_COLUMN_TEMPLATE,
@@ -21,6 +22,9 @@ from src.config import (
     INFO_MAX_AGE_HOURS,
     LEGACY_SCORE_COLUMN,
     PIOTROSKI_F1_SCORE_DATE_COLUMN,
+    PLEDGE_COLUMN,
+    PLEDGE_KIND_COLUMN,
+    PLEDGE_QUARTER_COLUMN,
     WEIGHTED_SCORE_COLUMN,
     Z_SCORE_COLUMN,
     get_current_csv_file,
@@ -498,7 +502,36 @@ def scan_swings(window: Optional[int] = None) -> int:
     return len(results)
 
 
-STEP_NAMES = {0: "Company info", 1: "F-Scores", 2: "Breakouts", 3: "Swing levels"}
+def scan_pledges() -> int:
+    """Read new promoter pledge filings from NSE, then write each stock's latest into the results.
+
+    Never fails the run: if NSE cannot be reached, the stored quarters are still written.
+    Returns the number of filings read.
+    """
+    if not store.has_results():
+        raise FileNotFoundError("No results yet. Run gather_equity_info (Company info) first.")
+    df = store.read_stocks()
+    symbols = df["symbol"].dropna().astype(str).tolist()
+    read = 0
+    try:
+        result = pledges.refresh(symbols, date.today())
+        read = result["read"]
+        logger.info(f"Pledges: {read} filings read, {len(result['failed'])} failed"
+                    + (", stopped early" if result["stopped"] else ""))
+    except Exception as e:
+        logger.error(f"Pledges: could not check NSE: {e}")
+    latest = database.latest_pledges().set_index("symbol")
+    today = date.today()
+    latest = latest[[pledges.is_current(date.fromisoformat(q), today) for q in latest["quarter"]]]
+    shares = (latest["pledged_shares"] / latest["promoter_shares"]).where(latest["promoter_shares"] > 0)
+    df[PLEDGE_COLUMN] = pd.to_numeric(df["symbol"].map(shares), errors="coerce").astype(float)
+    df[PLEDGE_QUARTER_COLUMN] = df["symbol"].map(latest["quarter"]).astype(object)
+    df[PLEDGE_KIND_COLUMN] = df["symbol"].map(latest["kind"]).astype(object)
+    store.write_stocks(df)
+    return read
+
+
+STEP_NAMES = {0: "Company info", 1: "F-Scores", 2: "Breakouts", 3: "Swing levels", 4: "Pledges"}
 
 
 def run_full_pipeline(csv_file_path: Optional[Union[str, Path]] = None, source: str = "command line") -> dict[str, Any]:
@@ -520,13 +553,15 @@ def run_full_pipeline(csv_file_path: Optional[Union[str, Path]] = None, source: 
         step1 = _run_reported(1, calculate_f1_scores)
         step2 = _run_reported(2, scan_breakouts)
         step3 = _run_reported(3, scan_swings)
-        run["summary"] = f"{step1} stocks scored, {step2} breakouts, {step3} swing levels"
+        step4 = _run_reported(4, scan_pledges)
+        run["summary"] = f"{step1} stocks scored, {step2} breakouts, {step3} swing levels, {step4} pledges read"
         return {
             "step0_gathered": step0,
             "step0_failed": failures,
             "step1_f1_scores": step1,
             "step2_breakouts": step2,
             "step3_swings": step3,
+            "step4_pledges": step4,
         }
 
 
@@ -537,13 +572,14 @@ def run_step(
     source: str = "command line",
 ) -> int:
     if step_num not in STEP_NAMES:
-        raise ValueError(f"Invalid step number: {step_num}. Must be 0-3.")
+        raise ValueError(f"Invalid step number: {step_num}. Must be 0-4.")
     failures = {} if failures is None else failures
     steps = {
         0: lambda: gather_equity_info(csv_file_path, failures=failures),
         1: calculate_f1_scores,
         2: scan_breakouts,
         3: scan_swings,
+        4: scan_pledges,
     }
     csv_path = Path(csv_file_path) if csv_file_path else None
     with _exclusive_run(), history.recorded_run(STEP_NAMES[step_num], source, csv_path) as run:

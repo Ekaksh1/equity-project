@@ -191,3 +191,144 @@ class RefreshTests(unittest.TestCase):
         with patch.object(pledges.NseSession, "_get", return_value=b"<html>Access Denied</html>"):
             with self.assertRaises(pledges.NseRefused):
                 session.filings("TCS")
+
+
+def stock(share, kind="pledged", quarter="2026-09-30"):
+    import pandas as pd
+    return pd.Series({"Promoter pledge": share, "Pledge quarter": quarter, "Pledge kind": kind})
+
+
+class WarningTests(unittest.TestCase):
+    def test_warning_from_25_percent(self):
+        from src import views
+        self.assertEqual(views.pledge_warning(stock(0.249)), "")
+        self.assertEqual(views.pledge_warning(stock(0.25)), "Promoters have pledged 25% of their shares (Sep 2026)")
+        self.assertEqual(views.pledge_warning(stock(None, None, None)), "")
+
+    def test_older_filings_say_tied_up(self):
+        from src import views
+        self.assertEqual(views.pledge_warning(stock(0.32, "encumbered", "2022-09-30")),
+                         "Promoters have pledged or otherwise tied up 32% of their shares (Sep 2022)")
+
+    def test_figures_text(self):
+        from src import views
+        self.assertEqual(views.pledge_text(stock(0.0079)), "0.8% of promoter shares pledged (Sep 2026)")
+        self.assertEqual(views.pledge_text(stock(0.32)), "32% of promoter shares pledged (Sep 2026)")
+        self.assertEqual(views.pledge_text(stock(0.0, "encumbered")),
+                         "0.0% of promoter shares pledged or otherwise tied up (Sep 2026)")
+        self.assertEqual(views.pledge_text(stock(None, None, None)), "")
+
+    def test_watch_rows_carry_the_warning(self):
+        import pandas as pd
+
+        from src import views
+        df = pd.DataFrame({"symbol": ["A.NS"], "name": ["A"], "Promoter pledge": [0.4], "Pledge quarter": ["2026-09-30"],
+                           "Pledge kind": ["pledged"]})
+        rows = views.watch_rows(pd.DataFrame({"symbol": ["A.NS", "GONE.NS"], "note": ["", ""]}), df)
+        self.assertEqual(rows[0]["pledge"], "Promoters have pledged 40% of their shares (Sep 2026)")
+        self.assertEqual(rows[1]["pledge"], "")
+
+
+class ScanPledgesTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from unittest.mock import patch
+
+        import pandas as pd
+
+        from src import database
+        from tests.helpers import use_temp_store, write_results
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        folder = Path(tmp.name)
+        use_temp_store(self, folder)
+        p = patch.object(database, "DB_PATH", folder / "history.db")
+        p.start()
+        self.addCleanup(p.stop)
+        write_results(pd.DataFrame({"symbol": ["A.NS", "B.NS"]}), folder)
+        database.save_pledge("A.NS", Filing(QUARTER, 100, 40, "pledged"))
+
+    def test_failure_in_refresh_still_writes_columns(self):
+        from unittest.mock import patch
+
+        from src import pipeline, store
+        with patch.object(pledges, "refresh", side_effect=RuntimeError("NSE down")):
+            self.assertEqual(pipeline.scan_pledges(), 0)
+        df = store.read_stocks().set_index("symbol")
+        self.assertAlmostEqual(df.loc["A.NS", "Promoter pledge"], 0.4)
+        self.assertEqual(df.loc["A.NS", "Pledge quarter"], "2026-09-30")
+        self.assertTrue(pd_isna(df.loc["B.NS", "Promoter pledge"]))
+
+    def test_returns_the_number_read(self):
+        from unittest.mock import patch
+
+        from src import pipeline
+        with patch.object(pledges, "refresh", return_value={"read": 7, "skipped": 0, "failed": {}, "stopped": False}):
+            self.assertEqual(pipeline.scan_pledges(), 7)
+
+
+def pd_isna(value) -> bool:
+    import pandas as pd
+    return bool(pd.isna(value))
+
+
+NO_PROMOTER_XML = ('<in-bse-shp:NumberOfShares contextRef="SharesHeldByNonPromoterNonPublicShareholders_ContextI" '
+                   'unitRef="shares">5</in-bse-shp:NumberOfShares>')
+
+
+class ReviewFixTests(unittest.TestCase):
+    """Found on the first live run: companies without promoters, stale filings, unlogged failures."""
+
+    TODAY = date(2026, 12, 25)
+
+    def setUp(self):
+        import tempfile
+        from unittest.mock import patch
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = Path(tmp.name) / "history.db"
+        p = patch.object(pledges, "_pause", lambda: None)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_filing_without_a_promoter_group_means_no_promoters(self):
+        self.assertEqual(pledges.read_filing(NO_PROMOTER_XML, QUARTER), Filing(QUARTER, 0, 0, "pledged"))
+
+    def test_company_without_promoters_is_stored_and_not_due_again(self):
+        nse = FakeNse({"ITC": [row("30-SEP-2026")]})
+        nse.text = lambda url: NO_PROMOTER_XML
+        first = pledges.refresh(["ITC.NS"], self.TODAY, session=nse, db_path=self.db)
+        self.assertEqual((first["read"], first["failed"]), (1, {}))
+        pledges.refresh(["ITC.NS"], self.TODAY, session=nse, db_path=self.db)
+        self.assertEqual(nse.asked, ["ITC"])
+
+    def test_filing_over_a_year_old_is_not_used(self):
+        nse = FakeNse({"ABBOTINDIA": [row("31-DEC-2018")]})
+        result = pledges.refresh(["ABBOTINDIA.NS"], self.TODAY, session=nse, db_path=self.db)
+        self.assertEqual((result["read"], result["failed"], nse.read), (0, {}, []))
+
+    def test_unreadable_filing_is_logged(self):
+        nse = FakeNse({"X": [row("30-SEP-2026")]})
+        nse.text = lambda url: "<html/>"
+        with self.assertLogs("src.pledges", "WARNING") as logs:
+            result = pledges.refresh(["X.NS"], self.TODAY, session=nse, db_path=self.db)
+        self.assertIn("X.NS", result["failed"])
+        self.assertTrue(any("X.NS" in line for line in logs.output))
+
+    def test_no_promoters_shows_in_the_figures(self):
+        from src import views
+        self.assertEqual(views.pledge_text(stock(None)), "No promoter holding (Sep 2026)")
+        self.assertEqual(views.pledge_warning(stock(None)), "")
+
+
+class StaleStoredTests(ScanPledgesTests):
+    def test_stored_quarter_over_a_year_old_is_left_blank(self):
+        from unittest.mock import patch
+
+        from src import database, pipeline, store
+        database.save_pledge("B.NS", Filing(date(2018, 12, 31), 100, 0, "pledged"))
+        with patch.object(pledges, "refresh", return_value={"read": 0, "skipped": 2, "failed": {}, "stopped": False}):
+            pipeline.scan_pledges()
+        df = store.read_stocks().set_index("symbol")
+        self.assertTrue(pd_isna(df.loc["B.NS", "Pledge quarter"]))
+        self.assertEqual(df.loc["A.NS", "Pledge quarter"], "2026-09-30")

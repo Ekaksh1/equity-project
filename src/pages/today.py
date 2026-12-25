@@ -285,6 +285,8 @@ def _watching(data: dict[str, Any]) -> None:
                     ui.label(views.WEAK_WARNING).classes("down")
                 if r["distress"]:
                     ui.label(r["distress"]).classes("down")
+                if r["pledge"]:
+                    ui.label(r["pledge"]).classes("down")
             if not r["missing"]:
                 with ui.column().classes("gap-0 items-end"):
                     ui.label(money(r["price"], r["symbol"], r["currency"]))

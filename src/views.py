@@ -9,9 +9,17 @@ from typing import Any, Optional
 
 import pandas as pd
 
-from src import distress
+from src import distress, pledges
 from src.changes import RunChanges
-from src.config import F_SCORE_COLUMN, F_SCORE_NOT_APPLICABLE, F_SCORE_STATUS_COLUMN, Z_SCORE_COLUMN
+from src.config import (
+    F_SCORE_COLUMN,
+    F_SCORE_NOT_APPLICABLE,
+    F_SCORE_STATUS_COLUMN,
+    PLEDGE_COLUMN,
+    PLEDGE_KIND_COLUMN,
+    PLEDGE_QUARTER_COLUMN,
+    Z_SCORE_COLUMN,
+)
 from src.models import SIGNALS
 from src.results import day_change, signal_rows
 from src.runner import LogLine, RunState
@@ -170,6 +178,46 @@ def z_score_text(stock: pd.Series) -> str:
     return _signed(score) + (f", weak below {distress.WEAK_BELOW}" if score < distress.WEAK_BELOW else "")
 
 
+def _pledge(stock: pd.Series) -> Optional[tuple[Optional[float], str, str]]:
+    """(share, "pledged" or "pledged or otherwise tied up", "Sep 2026"), or None when not known.
+
+    The share is None for a filing with no promoter holding.
+    """
+    value, quarter = stock.get(PLEDGE_COLUMN), stock.get(PLEDGE_QUARTER_COLUMN)
+    if _missing(quarter):
+        return None
+    try:
+        when = pd.Timestamp(quarter).strftime("%b %Y")
+    except (TypeError, ValueError):
+        return None
+    words = "pledged or otherwise tied up" if stock.get(PLEDGE_KIND_COLUMN) == "encumbered" else "pledged"
+    return (None if _missing(value) else float(value)), words, when
+
+
+def _percent(share: float) -> str:
+    return f"{share * 100:.1f}%" if share < 0.1 else f"{share * 100:.0f}%"
+
+
+def pledge_warning(stock: pd.Series) -> str:
+    """'Promoters have pledged 32% of their shares (Sep 2026)' at HIGH_AT or more; empty otherwise."""
+    found = _pledge(stock)
+    if found is None or found[0] is None or found[0] < pledges.HIGH_AT:
+        return ""
+    share, words, when = found
+    return f"Promoters have {words} {_percent(share)} of their shares ({when})"
+
+
+def pledge_text(stock: pd.Series) -> str:
+    """The pledged share for the figures list; empty when it is not known."""
+    found = _pledge(stock)
+    if found is None:
+        return ""
+    share, words, when = found
+    if share is None:
+        return f"No promoter holding ({when})"
+    return f"{_percent(share)} of promoter shares {words} ({when})"
+
+
 def _flag(df: pd.DataFrame, column: str) -> pd.Series:
     return df[column].eq(True) if column in df.columns else pd.Series(False, index=df.index)
 
@@ -261,10 +309,12 @@ def watch_rows(watchlist: pd.DataFrame, df: Optional[pd.DataFrame]) -> list[dict
             basics = _row_basics(stock)
             score_text = f"F-Score {basics['score']:g}" if basics["score"] is not None else (table_label(stock) or "")
             rows.append({"symbol": symbol, **basics, "score_text": score_text, "note": note, "missing": False,
-                         "weak": is_weak(basics["score"]), "distress": distress_warning(stock)})
+                         "weak": is_weak(basics["score"]), "distress": distress_warning(stock),
+                         "pledge": pledge_warning(stock)})
         else:
             rows.append({"symbol": symbol, "name": "", "score": None, "price": None, "day": None, "currency": None,
-                         "score_text": "", "note": note, "missing": True, "weak": False, "distress": ""})
+                         "score_text": "", "note": note, "missing": True, "weak": False, "distress": "",
+                         "pledge": ""})
     return rows
 
 

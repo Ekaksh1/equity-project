@@ -12,6 +12,7 @@ from src.config import (
     F_SCORE_DETAILS_COLUMN,
     F_SCORE_SIGNAL_COLUMN_TEMPLATE,
     F_SCORE_STATUS_COLUMN,
+    PLEDGE_COLUMN,
     WEIGHTED_SCORE_COLUMN,
     Z_SCORE_COLUMN,
 )
@@ -21,7 +22,7 @@ from src.models import SIGNALS, with_standard_scores
 NUMBER_COLUMNS = [
     "current_price", "previous_close", "market_capitalization", "pe_ratio", "dividend_yield", "beta", F_SCORE_COLUMN,
     WEIGHTED_SCORE_COLUMN, "price_to_book", "avg_traded_value", "high_52w", "below_52w_high",
-    Z_SCORE_COLUMN,
+    Z_SCORE_COLUMN, PLEDGE_COLUMN,
 ]
 TEXT_COLUMNS = ["symbol", "name", "sector", "industry", F_SCORE_STATUS_COLUMN, "currency"]
 
