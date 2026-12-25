@@ -74,9 +74,9 @@ class TestPagesRender(unittest.TestCase):
         self.addCleanup(store.clear)
         self.addCleanup(config.set_uploaded_file_path, None)
         self.visit({
-            "/": ["Breakouts today", "Tata Consultancy Services", "Watching", "Near the 52-week high", "4.9% below"],
-            "/stocks": ["All 3", "Breakouts 1", "F-Score 7+ 1", "Value 1", "Near high 1", "3 of 3 stocks, 1 breakout"],
-            "/stocks?stock=TCS.NS": ["Strong finances: 8 of 9 checks pass", "P/B", "7.52", "52-week high", "4.9% below it"],
+            "/": ["Breakouts today", "Tata Consultancy Services", "Watching", "Near the 52-week high", "4.9% below", "Main pick"],
+            "/stocks": ["All 3", "Breakouts 1", "F-Score 7+ 1", "Value 1", "Near high 1", "Main pick 1", "3 of 3 stocks, 1 breakout"],
+            "/stocks?stock=TCS.NS": ["Strong finances: 8 of 9 checks pass", "P/B", "7.52", "52-week high", "4.9% below it", "F-Score 8, "],
             "/stocks?stock=HDFCBANK.NS": ["HDFC Bank"],
             "/performance": ["Track record", "No breakouts recorded yet"],
             "/performance?tab=backtest": ["No backtest yet"],

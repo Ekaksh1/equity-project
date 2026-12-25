@@ -312,11 +312,14 @@ signal with the backtest before it changes what the Today page shows.
     every stock; Stocks has a Near high chip and a From high column, Today lists the closest ten
     (thin stocks left out). On the Nifty 50, 22 of 50 were near their high.
 
-- [ ] **P5.4 Value plus momentum: the main pick (M)** `[research]`
+- [x] **P5.4 Value plus momentum: the main pick (M)** `[research]`
   - Studies found F-Score screening improves value stocks, and adding momentum improves it further,
     with smaller drawdowns (Tikkanen & Aijo 2018; Patari et al. 2018).
   - Pick: F-Score 7+, and either in the cheapest fifth by P/B or near the 52-week high.
   - Show weak stocks (F-Score 0-3) as a warning on watched stocks: they lagged in every Indian study.
+  - Done 2026-12-25: `views.main_pick` (thin stocks left out). Today opens with the top ten and why;
+    Stocks has a Main pick chip and a reason line in the panel; weak watched stocks get a red note.
+    On the Nifty 50, 7 stocks passed.
 
 - [ ] **P5.5 Compare the signals in one backtest (M)** `[code]`
   - Breakout rule, 52-week high and the P5.4 pick, against the Nifty 50, after costs. (The

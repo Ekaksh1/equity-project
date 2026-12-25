@@ -16,7 +16,7 @@ from src.results import day_change, signal_rows
 from src.runner import LogLine, RunState
 
 STRONG, WEAK = 7, 4  # verdict bands on the 0-9 F-Score: 7-9 strong, 4-6 mixed, 0-3 weak
-CHIPS = ("all", "breakouts", "strong", "value", "near_high", "watching", "thin")
+CHIPS = ("all", "pick", "breakouts", "strong", "value", "near_high", "watching", "thin")
 MAX_SCORE = 9
 
 
@@ -25,7 +25,7 @@ def score_bar_percent(score: float) -> float:
     return round(max(0.0, min(100.0, 100 * float(score) / MAX_SCORE)), 2)
 
 
-CHIP_LABELS = {"all": "All", "breakouts": "Breakouts", "strong": "F-Score 7+", "value": "Value", "near_high": "Near high",
+CHIP_LABELS = {"all": "All", "pick": "Main pick", "breakouts": "Breakouts", "strong": "F-Score 7+", "value": "Value", "near_high": "Near high",
                "watching": "Watching", "thin": "Thin trading"}
 MINUS = "\u2212"
 _DAY_FIRST = re.compile(r"^\d{1,2}[-/.]\d{1,2}[-/.]\d{4}")
@@ -124,9 +124,56 @@ def chip_filter(df: pd.DataFrame, chip: str, watched: set[str]) -> pd.DataFrame:
         return df[df["breakout"].eq(True)]
     if chip == "strong":
         return df[pd.to_numeric(df[F_SCORE_COLUMN], errors="coerce") >= STRONG]
+    if chip == "pick":
+        return df[main_pick(df)]
     if chip == "near_high":
         return df[df["near_high"].eq(True)] if "near_high" in df.columns else df.iloc[0:0]
     return df[df["value"].eq(True)] if "value" in df.columns else df.iloc[0:0]
+
+
+WEAK_WARNING = "Weak F-Score: weak stocks lagged in Indian studies"
+
+
+def is_weak(score: Any) -> bool:
+    """An F-Score of 0-3."""
+    return not _missing(score) and float(score) < WEAK
+
+
+def _flag(df: pd.DataFrame, column: str) -> pd.Series:
+    return df[column].eq(True) if column in df.columns else pd.Series(False, index=df.index)
+
+
+def main_pick(df: pd.DataFrame) -> pd.Series:
+    """The main pick: F-Score 7+, and cheap by P/B or near the 52-week high; never a thin stock."""
+    if df.empty or F_SCORE_COLUMN not in df.columns:
+        return pd.Series(False, index=df.index)
+    strong = pd.to_numeric(df[F_SCORE_COLUMN], errors="coerce") >= STRONG
+    return strong & (_flag(df, "value") | _flag(df, "near_high")) & ~_flag(df, "thin")
+
+
+def _why(value: bool, near: bool) -> str:
+    return " and ".join((["cheap by P/B"] if value else []) + (["near 52-week high"] if near else []))
+
+
+def pick_reason(stock: pd.Series) -> str:
+    """'F-Score 8, cheap by P/B' for a main pick; empty for any other stock."""
+    if not bool(main_pick(stock.to_frame().T).iloc[0]):
+        return ""
+    return f"F-Score {float(stock[F_SCORE_COLUMN]):g}, " + _why(stock.get("value") == True,  # noqa: E712
+                                                               stock.get("near_high") == True)  # noqa: E712
+
+
+def main_pick_rows(df: pd.DataFrame, limit: int = 10) -> list[dict[str, Any]]:
+    """Main picks, highest F-Score first, then closest to the 52-week high."""
+    if df.empty:
+        return []
+    picks = df[main_pick(df)].assign(_score=lambda d: pd.to_numeric(d[F_SCORE_COLUMN], errors="coerce"))
+    picks = picks.sort_values(["_score", "below_52w_high"], ascending=[False, True], kind="stable")
+    rows = []
+    for _, r in picks.head(limit).iterrows():
+        why = _why(r.get("value") == True, r.get("near_high") == True)  # noqa: E712
+        rows.append({"symbol": r["symbol"], **_row_basics(r), "why": why[:1].upper() + why[1:]})
+    return rows
 
 
 def near_high_rows(df: pd.DataFrame, limit: int = 10) -> list[dict[str, Any]]:
@@ -195,10 +242,11 @@ def watch_rows(watchlist: pd.DataFrame, df: Optional[pd.DataFrame]) -> list[dict
             stock = latest.loc[symbol]
             basics = _row_basics(stock)
             score_text = f"F-Score {basics['score']:g}" if basics["score"] is not None else (table_label(stock) or "")
-            rows.append({"symbol": symbol, **basics, "score_text": score_text, "note": note, "missing": False})
+            rows.append({"symbol": symbol, **basics, "score_text": score_text, "note": note, "missing": False,
+                         "weak": is_weak(basics["score"])})
         else:
             rows.append({"symbol": symbol, "name": "", "score": None, "price": None, "day": None, "currency": None,
-                         "score_text": "", "note": note, "missing": True})
+                         "score_text": "", "note": note, "missing": True, "weak": False})
     return rows
 
 

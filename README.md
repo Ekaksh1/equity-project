@@ -246,6 +246,9 @@ average assets, so each check needs three years of balance sheets.
 - The older weighted score (50/30/20 points for profitability, debt and liquidity, and efficiency, out
   of 100) is still saved as `Weighted F-Score` in the results and the downloads, for comparison.
   Workbooks and runs saved before the change get their 0-9 score from their saved checks.
+- **Main pick** is an F-Score of 7 or more, plus either value (cheapest fifth by P/B) or near the
+  52-week high. Studies found this mix beat value or momentum alone. Today lists the top ten, and
+  Stocks has a Main pick chip. A watched stock with an F-Score of 0-3 gets a weak warning.
 - **Near the 52-week high** means the last close is within 10% of the year's highest price (the
   day's high where known; a stock needs 200 days of prices). Studies of Indian stocks found it a
   steadier signal than plain momentum. The Stocks page has a Near high chip and a From high column;

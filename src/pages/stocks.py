@@ -255,6 +255,11 @@ class _StocksView:
                 day_label(row.get("day"))
                 ui.label(symbol).classes("soft")
             ui.label(views.verdict(stock)).classes("ledger-verdict")
+            reason = views.pick_reason(stock)
+            if reason:
+                ui.label(f"Main pick: {reason}").style(f"color: {theme.COLOURS['accent']}; font-weight: 600")
+            if views.is_weak(stock.get(F_SCORE_COLUMN)):
+                ui.label(views.WEAK_WARNING).classes("down")
             chart = ui.column().classes("w-full items-center")
             with chart:
                 ui.spinner(size="md")
