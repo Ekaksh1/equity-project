@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Trimmed from Adani Enterprises' 30 Sep 2026 NSE shareholding filing: promoter facts only. -->
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:in-bse-shp="http://www.bseindia.com/xbrl/shp/2025-10-31/in-bse-shp">
+<in-bse-shp:NumberOfShares contextRef="ShareholdingOfPromoterAndPromoterGroup_ContextI" decimals="INF" unitRef="shares">974234554</in-bse-shp:NumberOfShares>
+<in-bse-shp:NumberOfShares contextRef="RelativesOfPromotersOtherThanPromoterGroup_ContextI" decimals="INF" unitRef="shares">0</in-bse-shp:NumberOfShares>
+<in-bse-shp:NumberOfSharesEncumberedUnderPledged contextRef="ShareholdingOfPromoterAndPromoterGroup_ContextI" decimals="INF" unitRef="shares">7700000</in-bse-shp:NumberOfSharesEncumberedUnderPledged>
+</xbrli:xbrl>
