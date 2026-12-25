@@ -85,3 +85,109 @@ class DueTests(unittest.TestCase):
         from datetime import timedelta
         self.assertTrue(pledges.is_due(QUARTER - timedelta(days=96), QUARTER))
         self.assertFalse(pledges.is_due(QUARTER - timedelta(days=95), QUARTER))
+
+
+NEW_XML = (FIXTURES / "shp_new.xml").read_text(encoding="utf-8")
+
+
+class FakeNse:
+    """Stands in for NseSession: filings per NSE symbol, XBRL text per URL, refusals by symbol."""
+
+    def __init__(self, filings=None, refuse=()):
+        self._filings = filings or {}
+        self._refuse = set(refuse)
+        self.asked: list[str] = []
+        self.read: list[str] = []
+
+    def filings(self, nse_symbol):
+        self.asked.append(nse_symbol)
+        if nse_symbol in self._refuse:
+            raise pledges.NseRefused("blocked")
+        return self._filings.get(nse_symbol, [])
+
+    def text(self, url):
+        self.read.append(url)
+        return NEW_XML
+
+
+def row(quarter: str, url: str = "https://x/f.xml"):
+    return {"date": quarter, "xbrl": url}
+
+
+class RefreshTests(unittest.TestCase):
+    TODAY = date(2026, 12, 25)
+
+    def setUp(self):
+        import tempfile
+        from unittest.mock import patch
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = Path(tmp.name) / "history.db"
+        p = patch.object(pledges, "_pause", lambda: None)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def refresh(self, symbols, nse):
+        return pledges.refresh(symbols, self.TODAY, session=nse, db_path=self.db)
+
+    def test_reads_and_saves_the_newest_quarter(self):
+        from src import database
+        nse = FakeNse({"ADANIENT": [row("30-SEP-2026", "https://x/new.xml"), row("30-JUN-2026", "https://x/old.xml")]})
+        result = self.refresh(["ADANIENT.NS"], nse)
+        self.assertEqual(result["read"], 1)
+        self.assertEqual(nse.read, ["https://x/new.xml"])
+        self.assertEqual(database.stored_quarters("ADANIENT.NS", db_path=self.db), {QUARTER})
+
+    def test_fresh_stock_is_not_asked(self):
+        from src import database
+        database.save_pledge("TCS.NS", Filing(QUARTER, 1, 0, "pledged"), db_path=self.db)
+        nse = FakeNse({"TCS": [row("30-SEP-2026")]})
+        result = self.refresh(["TCS.NS"], nse)
+        self.assertEqual(nse.asked, [])
+        self.assertEqual(result["skipped"], 1)
+
+    def test_stored_newest_quarter_is_not_read_again(self):
+        from src import database
+        database.save_pledge("TCS.NS", Filing(date(2026, 6, 30), 1, 0, "pledged"), db_path=self.db)
+        database.save_pledge("TCS.NS", Filing(QUARTER, 1, 0, "pledged"), db_path=self.db)
+        nse = FakeNse({"TCS": [row("30-SEP-2026"), row("30-JUN-2026")]})
+        self.refresh(["TCS.NS"], nse)  # 30 Sep is 86 days old: not due at all
+        self.assertEqual(nse.read, [])
+        later = pledges.refresh(["TCS.NS"], date(2027, 1, 10), session=nse, db_path=self.db)
+        self.assertEqual((nse.read, later["read"]), ([], 0))  # due, but no newer filing yet
+
+    def test_non_nse_symbols_are_left_out(self):
+        nse = FakeNse()
+        result = self.refresh(["AAPL", "RELIANCE.BO"], nse)
+        self.assertEqual((nse.asked, result["skipped"]), ([], 2))
+
+    def test_ampersand_symbol_is_passed_through_and_encoded(self):
+        nse = FakeNse({"M&M": [row("30-SEP-2026")]})
+        self.refresh(["M&M.NS"], nse)
+        self.assertEqual(nse.asked, ["M&M"])
+        self.assertIn("symbol=M%26M", pledges.NseSession.filings_url("M&M"))
+
+    def test_three_refusals_in_a_row_stop(self):
+        nse = FakeNse(refuse={"A", "B", "C"})
+        result = self.refresh(["A.NS", "B.NS", "C.NS", "D.NS"], nse)
+        self.assertTrue(result["stopped"])
+        self.assertEqual(nse.asked, ["A", "B", "C"])
+        self.assertEqual(set(result["failed"]), {"A.NS", "B.NS", "C.NS"})
+
+    def test_one_refusal_then_carry_on(self):
+        nse = FakeNse({"B": [row("30-SEP-2026")]}, refuse={"A"})
+        result = self.refresh(["A.NS", "B.NS"], nse)
+        self.assertFalse(result["stopped"])
+        self.assertEqual((result["read"], list(result["failed"])), (1, ["A.NS"]))
+
+    def test_filing_without_xbrl_is_skipped_not_failed(self):
+        nse = FakeNse({"OLD": [{"date": "31-MAR-2018", "xbrl": "-"}]})
+        result = self.refresh(["OLD.NS"], nse)
+        self.assertEqual((result["read"], result["failed"], nse.read), (0, {}, []))
+
+    def test_nse_answering_html_is_a_refusal(self):
+        from unittest.mock import patch
+        session = pledges.NseSession.__new__(pledges.NseSession)
+        with patch.object(pledges.NseSession, "_get", return_value=b"<html>Access Denied</html>"):
+            with self.assertRaises(pledges.NseRefused):
+                session.filings("TCS")
