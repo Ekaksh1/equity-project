@@ -1,6 +1,7 @@
 """Tests for the daily automatic run (no network, no real Task Scheduler)."""
 
 import subprocess
+import tempfile
 import unittest
 import xml.dom.minidom
 from datetime import date, datetime
@@ -10,6 +11,7 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 
 from src import autorun, pipeline
+from tests.helpers import use_temp_store
 
 
 def bars(days_by_symbol: dict[str, list[str]]) -> pd.DataFrame:
@@ -73,6 +75,14 @@ class TestDue(unittest.TestCase):
 
 
 class TestRunIfDue(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        use_temp_store(self, Path(folder.name))
+        patcher = patch("src.backup.backup_if_due")  # else the shared test folder gets a real backup
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def run_it(self, due=(True, "due"), csv=Path("symbols.csv"), pipeline_result=None, pipeline_error=None):
         full = MagicMock(return_value=pipeline_result or {}, side_effect=pipeline_error)
         with patch.object(autorun, "is_due", return_value=due), \
@@ -108,6 +118,28 @@ class TestRunIfDue(unittest.TestCase):
                 patch.object(pipeline, "run_full_pipeline", full):
             autorun.run_if_due()
         use.assert_called_once_with("nifty50")
+
+    def messages(self, days=(1, 2), **kwargs):
+        with patch.object(autorun, "_paper_days", side_effect=days), \
+                patch.object(autorun.whatsapp, "send_daily") as daily, \
+                patch.object(autorun.whatsapp, "send_problem") as problem:
+            self.run_it(**kwargs)
+        return daily.call_count, problem.call_count
+
+    def test_the_summary_follows_a_run_and_retries_when_nothing_is_due(self):
+        self.assertEqual(self.messages(), (1, 0))
+        self.assertEqual(self.messages(due=(False, "done")), (1, 0))
+
+    def test_problems_are_reported(self):
+        self.assertEqual(self.messages(pipeline_error=RuntimeError("boom")), (0, 1))
+        self.assertEqual(self.messages(csv=None), (0, 1))
+        self.assertEqual(self.messages(days=(1, 1)), (0, 1))  # the portfolio did not move on
+        self.assertEqual(self.messages(days=(0, 0)), (0, 0))  # no main pick yet, so nothing to start
+        with patch.object(autorun.paper, "has_picks", return_value=True):
+            self.assertEqual(self.messages(days=(0, 0)), (0, 1))  # it should have started
+        with patch.object(autorun.paper, "has_picks", side_effect=RuntimeError("boom")):
+            self.assertEqual(self.messages(days=(0, 0)), (0, 1))
+        self.assertEqual(self.messages(pipeline_error=pipeline.RunInProgressError()), (0, 0))
 
 
 class TestTaskScheduler(unittest.TestCase):

@@ -387,6 +387,10 @@ signal with the backtest before it changes what the Today page shows.
   [Patari et al. 2018](https://ideas.repec.org/a/kap/rqfnac/v51y2018i3d10.1007_s11156-017-0689-y.html),
   [Cardiff 2025](https://orca.cardiff.ac.uk/id/eprint/189413/1/thesis-1616442.pdf).
 
+- [x] **P5.7 Paper portfolio and daily WhatsApp message (M)** `[code]`
+  - ₹10 lakh of pretend money trades the main picks by fixed rules, with costs, on its own Performance tab.
+    Judge it after 6 to 12 months; the first sales come 60 sessions after the first buys.
+
 ## Not now
 
 - User accounts, cloud hosting or a mobile app: settle P2.6 first.

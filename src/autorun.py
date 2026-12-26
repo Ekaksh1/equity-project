@@ -19,7 +19,7 @@ from xml.sax.saxutils import escape
 import pandas as pd
 import yfinance as yf
 
-from src import database, stock_lists
+from src import database, paper, stock_lists, whatsapp
 from src.config import get_current_csv_file, get_logger
 from src.models import YahooRateLimited, call_yahoo, last_final_moment
 
@@ -78,6 +78,25 @@ def is_due() -> tuple[bool, str]:
     return True, f"No full analysis yet after the {session:%d %b} close"
 
 
+def _paper_days() -> int:
+    try:
+        return len(paper.days())
+    except Exception as e:
+        logger.warning(f"Scheduled run: could not read the paper portfolio: {e}")
+        return 0
+
+
+def _paper_expected(days_before: int) -> bool:
+    """Whether a finished run should have added a day. Before the first main pick there is none to add."""
+    if days_before:
+        return True
+    try:
+        return paper.has_picks()
+    except Exception as e:
+        logger.warning(f"Scheduled run: could not look for main picks: {e}")
+        return True
+
+
 def run_if_due() -> int:
     """Run a full analysis if one is due. Returns a process exit code."""
     from src.pipeline import RunInProgressError, run_full_pipeline
@@ -98,6 +117,7 @@ def run_if_due() -> int:
     except Exception as e:
         logger.warning(f"Scheduled run: could not back up the database: {e}")
     if not due:
+        whatsapp.send_daily()  # you ran it yourself, or the last send failed
         return 0
 
     try:
@@ -110,6 +130,7 @@ def run_if_due() -> int:
     csv = get_current_csv_file()
     if csv is None:
         logger.error("Scheduled run: no stock list chosen. Pick one on the Symbols page.")
+        whatsapp.send_problem("the daily run needs a stock list. Pick one on the Settings page.")
         return 1
     current = stock_lists.describe(csv)
     if current and current.key:
@@ -120,6 +141,7 @@ def run_if_due() -> int:
             csv = current.path
         except Exception as e:
             logger.warning(f"Scheduled run: using the saved list: {e}")
+    days_before = _paper_days()
     try:
         result = run_full_pipeline(csv, source="schedule")
     except RunInProgressError:
@@ -127,8 +149,13 @@ def run_if_due() -> int:
         return 0
     except Exception as e:
         logger.error(f"Scheduled run failed: {e}")
+        whatsapp.send_problem("today's run failed. It tries again every hour until 22:15; the log says why.")
         return 1
     logger.info(f"Scheduled run finished: {result}")
+    if _paper_days() > days_before:
+        whatsapp.send_daily()
+    elif _paper_expected(days_before):
+        whatsapp.send_problem("today's run finished, but the paper portfolio was not updated. The log says why.")
     return 0
 
 

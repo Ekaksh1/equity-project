@@ -14,7 +14,7 @@ import pandas as pd
 from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
-from src import backtest, config, database, store
+from src import backtest, config, database, paper, store
 
 MAIN = Path(__file__).with_name("page_main.py")
 
@@ -90,6 +90,7 @@ class TestPagesRender(unittest.TestCase):
                                           "Bad loans provided for: 66.91% of bad loans", "The bank gave no figures for these."],
             "/performance": ["Track record", "No breakouts recorded yet"],
             "/performance?tab=backtest": ["No backtest yet"],
+            "/performance?tab=paper": ["It starts with the next full analysis"],
             "/settings": ["Runs use", "Run history", "Yahoo data check", "Database backup", "No backup yet"],
         }, table_rows={"/stocks": ["TCS.NS", "HDFCBANK.NS", "ITC.NS"]})
 
@@ -144,6 +145,25 @@ class TestPagesRender(unittest.TestCase):
             "/performance": ["No breakouts recorded yet", "1 main pick so far"],
             "/": ["None recorded yet"],  # Today counts breakouts only
         })
+
+    def test_performance_with_a_paper_portfolio(self):
+        paper.account()  # makes the tables
+
+        def clear():
+            with database.get_connection() as conn:
+                for table in ("paper_account", "paper_trades", "paper_days"):
+                    conn.execute(f"DELETE FROM {table}")
+        self.addCleanup(clear)
+        with database.get_connection() as conn:
+            conn.execute("INSERT INTO paper_account VALUES (1, '2026-12-28', 1000000, 905000)")
+            conn.executemany("INSERT INTO paper_days VALUES (?, ?, ?, ?)",
+                             [("2026-12-28", 1000000, 1000000, 100), ("2026-12-29", 1010000, 905000, 101)])
+            for status, symbol in (("held", "TCS.NS"), ("sold", "ITC.NS"), ("ordered", "INFY.NS")):
+                conn.execute("INSERT INTO paper_trades (symbol, status, ordered_at, session, budget, shares, entry_date, entry_price, "
+                             "paid, exit_date, exit_price, received, last_price) VALUES (?, ?, '2026-12-28T16:30:00', '2026-12-28', 50000, "
+                             "500, '2026-12-29', 100, 50000, '2027-03-29', 110, 55000, 105)", (symbol, status))
+        self.visit({"/performance?tab=paper": ["₹10,10,000", "+1.0% since 28 Dec 26", "Nifty 50 +1.0%", "TCS.NS", "+5.0%",
+                                               "1 of 1 closed trades made money", "+10.0%", "Buying at the next open: INFY"]})
 
     def test_with_no_results_yet(self):
         store.clear()

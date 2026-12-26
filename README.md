@@ -107,6 +107,9 @@ equity-project/
 │   ├── bank_health.py  # A 0-5 health score for banks from their quarterly results on NSE
 │   ├── track.py        # Track record of breakouts and main picks against the Nifty 50
 │   ├── track_page.py   # The Track record tab
+│   ├── paper.py        # Paper portfolio: pretend money trading the main picks
+│   ├── paper_page.py   # The Paper portfolio tab
+│   ├── whatsapp.py     # The daily WhatsApp message
 │   ├── backtest_page.py # The Backtest tab
 │   ├── theme.py        # Colours, fonts, page frame and chart styling
 │   ├── views.py        # Wording and filters the pages share (verdicts, run line)
@@ -170,6 +173,20 @@ taxes, and are updated after every run. Breakouts are dated by the price bar tha
 Main picks are recorded and measured the same way, on the day a stock becomes one. A stock that
 drops out and returns within 28 days is not counted again. The first run with this feature
 records every current pick.
+
+## Paper portfolio
+
+The Paper portfolio tab on Performance trades ₹10 lakh of pretend money by fixed rules, starting with the first full
+analysis after 26 December 2026. Each new session's analysis orders up to 2 main picks (highest F-Score, then highest
+traded value), bought at the next open with 1/20 of the portfolio each and sold after 60 sessions. Tax, fees and an assumed
+0.1% slippage come off each trade; dividends are left out, for the Nifty 50 too. "Clear all results" does not touch it.
+
+**Daily WhatsApp message.** The daily run can send the day's result through [CallMeBot](https://www.callmebot.com), a free,
+unofficial service that sees your phone number and the message.
+
+1. Follow CallMeBot's WhatsApp steps to get a key.
+2. Run `python run.py --mode whatsapp-test`. It makes `data/whatsapp.json` (git ignores it).
+3. Put your number (with +91) and the key in that file, and run the command again to get a test message.
 
 ## Daily automatic run
 

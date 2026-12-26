@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, PropertyMock, patch
 import pandas as pd
 
 from src import config, data_check
+from tests.helpers import use_temp_store
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -138,7 +139,11 @@ class TestScheduledRunChecksData(unittest.TestCase):
     def test_the_daily_run_checks_weekly_and_goes_on_if_the_check_fails(self):
         from src import autorun, pipeline
 
-        with patch.object(autorun, "is_due", return_value=(True, "due")), \
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        use_temp_store(self, Path(folder.name))
+        with patch("src.backup.backup_if_due"), \
+                patch.object(autorun, "is_due", return_value=(True, "due")), \
                 patch.object(data_check, "check_if_due", side_effect=RuntimeError("boom")) as checked, \
                 patch.object(autorun, "get_current_csv_file", return_value=Path("symbols.csv")), \
                 patch.object(autorun.stock_lists, "describe", return_value=None), \

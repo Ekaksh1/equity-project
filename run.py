@@ -34,9 +34,10 @@ SETTING_OPTIONS = {
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="run.py", description="Equity Analysis Application")
     parser.add_argument(
-        "--mode", choices=["gui", "cli", "test", "scheduled", "check-data", "backtest"], default="gui",
+        "--mode", choices=["gui", "cli", "test", "scheduled", "check-data", "backtest", "whatsapp-test"], default="gui",
         help="Application mode; 'scheduled' runs a full analysis only if one is due after the NSE close; "
-             "'check-data' checks that Yahoo still sends the data the app reads",
+             "'check-data' checks that Yahoo still sends the data the app reads; "
+             "'whatsapp-test' makes the WhatsApp settings file, or sends a test message once it is filled in",
     )
     parser.add_argument("--install-schedule", action="store_true", help="Turn on the daily automatic run (Windows Task Scheduler)")
     parser.add_argument("--remove-schedule", action="store_true", help="Turn off the daily automatic run")
@@ -146,6 +147,16 @@ def main():
     if args.mode == "scheduled":
         from src import autorun
         sys.exit(autorun.run_if_due())
+
+    if args.mode == "whatsapp-test":
+        from src import whatsapp
+        whatsapp.make_settings_file()
+        if not whatsapp.is_set_up():
+            print(f"Put your phone number (with +91) and CallMeBot key in {whatsapp.SETTINGS_FILE}, then run this again.")
+            sys.exit(1)
+        sent = whatsapp.send("Equity project: test message. Daily summaries will arrive here.")
+        print("CallMeBot accepted it. Check WhatsApp in a minute." if sent else "Not sent. The line above says why.")
+        sys.exit(0 if sent else 1)
 
     if args.mode == "gui":
         from app import run_app

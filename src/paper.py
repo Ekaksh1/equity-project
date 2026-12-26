@@ -1,0 +1,340 @@
+"""Paper portfolio: pretend money that trades the main picks by fixed rules.
+
+Each new trading session's full analysis orders up to BUYS_A_DAY main picks not already
+held, best first. An order is filled at the first open after it was made, and sold at the
+open once held HOLD_SESSIONS sessions, so nothing uses a price you could not have had.
+Costs come off every trade. Dividends are left out, for the Nifty 50 too.
+
+The tables live in the history database but are made here, on first use, so they do not
+change its schema version. Clearing the results leaves them alone.
+"""
+
+import math
+from datetime import date
+from typing import Any, Optional
+
+import pandas as pd
+
+from src import database, store, track, views
+from src.config import F_SCORE_COLUMN, get_logger
+from src.models import YahooRateLimited
+from src.results import load_results
+
+logger = get_logger(__name__)
+
+START_CASH = 1_000_000.0
+SLOTS = 20
+BUYS_A_DAY = 2
+HOLD_SESSIONS = 60
+CANCEL_AFTER = 5  # sessions an order waits for a price, e.g. when trading is suspended
+SLIPPAGE = 0.001  # assumed: you rarely get exactly the opening price
+TAX = 0.001  # securities transaction tax, each way
+FEES = 0.000035  # exchange and regulator charges with GST
+STAMP_DUTY = 0.00015  # buys only
+BUY_COST = TAX + FEES + STAMP_DUTY + SLIPPAGE
+SELL_COST = TAX + FEES + SLIPPAGE
+SALE_CHARGE = 16.0  # the depository's flat charge for each sale
+
+_TABLES = """
+CREATE TABLE IF NOT EXISTS paper_account (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    started_on TEXT NOT NULL,    -- the session whose picks were ordered first
+    start_cash REAL NOT NULL,
+    cash REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS paper_trades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    symbol TEXT NOT NULL,
+    name TEXT,
+    status TEXT NOT NULL,        -- ordered, held, sold or cancelled
+    ordered_at TEXT NOT NULL,    -- when the run that picked it finished
+    session TEXT NOT NULL,       -- the last session that run knew
+    budget REAL NOT NULL,        -- rupees set aside for it
+    shares REAL,
+    entry_date TEXT, entry_price REAL,
+    paid REAL,                   -- with costs
+    exit_date TEXT, exit_price REAL,
+    received REAL,               -- after costs
+    splits TEXT,                 -- days of the splits already in shares, e.g. "2027-01-04 2027-02-01"
+    last_price REAL,
+    sell_next INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS paper_days (
+    day TEXT PRIMARY KEY,
+    value REAL NOT NULL,
+    cash REAL NOT NULL,
+    nifty REAL                   -- its close, or the last one before
+);
+"""
+
+
+def _connection(db_path: Any = None):
+    return database.get_connection(db_path)
+
+
+def _rows(query: str, *args: Any) -> list[dict[str, Any]]:
+    with _connection() as conn:
+        conn.executescript(_TABLES)
+        return [dict(row) for row in conn.execute(query, args).fetchall()]
+
+
+def account() -> Optional[dict[str, Any]]:
+    """The start and the cash left; None until the first full analysis."""
+    rows = _rows("SELECT * FROM paper_account")
+    return rows[0] if rows else None
+
+
+def trades(status: str) -> list[dict[str, Any]]:
+    """Trades that are ordered, held, sold or cancelled, oldest first."""
+    return _rows("SELECT * FROM paper_trades WHERE status = ? ORDER BY id", status)
+
+
+def days() -> list[dict[str, Any]]:
+    return _rows("SELECT * FROM paper_days ORDER BY day")
+
+
+def net_return(trade: dict[str, Any]) -> float:
+    """After costs for a sold trade; so far, before selling costs, for a held one."""
+    worth = trade["received"] if trade["status"] == "sold" else trade["shares"] * trade["last_price"]
+    return worth / trade["paid"] - 1
+
+
+def worst_fall(values: list[float]) -> float:
+    """The largest drop from a high to a later low, as a negative fraction."""
+    high, worst = -math.inf, 0.0
+    for value in values:
+        high = max(high, value)
+        worst = min(worst, value / high - 1)
+    return worst
+
+
+# ---------------------------------------------------------------- trading
+
+def _prices(symbol: str) -> pd.DataFrame:
+    """Prices by session; empty when there are none to be had now."""
+    try:
+        hist = track._stock_prices(symbol)
+        if hist.empty:
+            return hist
+        hist = track._days(hist)
+        return hist[(hist["Open"] > 0) & (hist["Close"] > 0)]  # blank or zero: no price that day
+    except YahooRateLimited:
+        raise
+    except Exception as e:
+        logger.warning(f"Paper portfolio: no prices for {symbol}: {e}")
+        return pd.DataFrame()
+
+
+def _iso(day: Any) -> str:
+    return pd.Timestamp(day).date().isoformat()
+
+
+def _splits_since(entry_date: str, prices: pd.DataFrame) -> dict[str, float]:
+    """Splits after the purchase, by day. One on the day itself is in the entry price."""
+    if "Stock Splits" not in prices.columns:
+        return {}
+    later = prices.loc[prices.index > pd.Timestamp(entry_date), "Stock Splits"]
+    return {_iso(day): float(ratio) for day, ratio in later[later > 0].items()}
+
+
+def _split(trade: dict[str, Any], prices: pd.DataFrame) -> None:
+    """Yahoo restates old prices after a split or bonus issue, so restate the holding too.
+
+    Applied splits are remembered by day, because Yahoo may list one some days late.
+    """
+    done = trade["splits"].split()
+    for day, ratio in _splits_since(trade["entry_date"], prices).items():
+        if day not in done:
+            done.append(day)
+            trade["shares"] *= ratio
+            trade["entry_price"] /= ratio
+            trade["last_price"] /= ratio
+    trade["splits"] = " ".join(done)
+
+
+def _sell_if_due(trade: dict[str, Any], prices: pd.DataFrame) -> float:
+    """Sell at the open after HOLD_SESSIONS sessions. Returns the money received."""
+    held = prices[prices.index >= pd.Timestamp(trade["entry_date"])]
+    trade["sell_next"] = int(len(held) == HOLD_SESSIONS)
+    if len(held) <= HOLD_SESSIONS:
+        return 0.0
+    price = float(held["Open"].iloc[HOLD_SESSIONS])
+    received = max(trade["shares"] * price * (1 - SELL_COST) - SALE_CHARGE, 0.0)
+    trade.update(status="sold", exit_date=_iso(held.index[HOLD_SESSIONS]), exit_price=price, received=received, last_price=price)
+    return received
+
+
+def _fill(order: dict[str, Any], prices: pd.DataFrame, cash: float, today: pd.Timestamp) -> float:
+    """Buy at the first open after the order. Returns the money spent."""
+    start = track.first_tradable_day(order["session"], order["ordered_at"])
+    after = prices[prices.index >= start] if not prices.empty else prices
+    if after.empty:
+        if len(pd.bdate_range(start, today)) > CANCEL_AFTER:
+            order["status"] = "cancelled"
+            logger.warning(f"Paper portfolio: cancelled {order['symbol']}, no price since {start:%d %b}")
+        return 0.0
+    price = float(after["Open"].iloc[0])
+    shares = math.floor(min(order["budget"], cash) / (price * (1 + BUY_COST)))
+    if shares < 1:
+        order["status"] = "cancelled"
+        return 0.0
+    paid = shares * price * (1 + BUY_COST)
+    entry_date = _iso(after.index[0])
+    order.update(status="held", shares=float(shares), entry_date=entry_date, entry_price=price, paid=paid,
+                 splits=" ".join(_splits_since(entry_date, prices)),  # already in the price Yahoo gives now
+                 last_price=float(prices["Close"].iloc[-1]))
+    return paid
+
+
+def _candidates(stocks: pd.DataFrame, taken: set[str]) -> pd.DataFrame:
+    """Main picks on the NSE not already held or ordered, best first."""
+    if stocks.empty:
+        return stocks
+    chosen = stocks[views.main_pick(stocks)].copy()
+    chosen = chosen[chosen["symbol"].str.endswith(".NS") & ~chosen["symbol"].isin(taken)]
+    if "avg_traded_value" not in chosen.columns:
+        chosen["avg_traded_value"] = 0.0
+    return chosen.sort_values([F_SCORE_COLUMN, "avg_traded_value", "symbol"], ascending=[False, False, True])
+
+
+def _save(conn: Any, trade: dict[str, Any]) -> None:
+    columns = [c for c in trade if c != "id"]
+    if "id" in trade:
+        conn.execute(f"UPDATE paper_trades SET {', '.join(f'{c} = ?' for c in columns)} WHERE id = ?",
+                     [*(trade[c] for c in columns), trade["id"]])
+    else:
+        conn.execute(f"INSERT INTO paper_trades ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+                     [trade[c] for c in columns])
+
+
+def _any_pick(stocks: pd.DataFrame) -> bool:
+    return not stocks.empty and bool(views.main_pick(stocks).any())
+
+
+def has_picks() -> bool:
+    """Whether the current results hold a main pick, so the portfolio should have started."""
+    return _any_pick(_load_stocks())
+
+
+def update(known_at: str) -> bool:
+    """Fill, sell, value and order after a full analysis. Returns whether a new session was added.
+
+    Everything is worked out first and saved in one go, so a problem part-way changes nothing.
+    """
+    known = account()
+    stocks = _load_stocks()
+    if known is None and not _any_pick(stocks):
+        return False
+    nifty = track._benchmark_prices()
+    nifty = nifty if nifty.empty else track._days(nifty).dropna(subset=["Close"])
+
+    held, ordered = trades("held"), trades("ordered")
+    prices = {t["symbol"]: _prices(t["symbol"]) for t in held + ordered}
+    ranked = _candidates(stocks, {t["symbol"] for t in held + ordered})
+    # The best picks too, so one symbol or an index day Yahoo skipped does not hide a session.
+    for symbol in list(ranked["symbol"].head(BUYS_A_DAY)) if not ranked.empty else []:
+        prices[symbol] = _prices(symbol)
+    ends = [p.index[-1] for p in [nifty, *prices.values()] if not p.empty]
+    if not ends:
+        raise RuntimeError("no prices for the paper portfolio")
+    today = max(ends)
+    session = _iso(today)
+    past = days()
+    if past and session <= past[-1]["day"]:
+        return False  # this session is done
+
+    cash = known["cash"] if known else START_CASH
+    for trade in held:
+        table = prices[trade["symbol"]]
+        if table.empty:
+            continue  # keeps its last known price
+        _split(trade, table)
+        trade["last_price"] = float(table["Close"].iloc[-1])
+        cash += _sell_if_due(trade, table)
+    for order in ordered:
+        cash -= _fill(order, prices[order["symbol"]], cash, today)
+
+    holding = [t for t in held + ordered if t["status"] == "held"]
+    waiting = [t for t in ordered if t["status"] == "ordered"]
+    value = cash + sum(t["shares"] * t["last_price"] for t in holding)
+    free = SLOTS - len([t for t in holding if not t["sell_next"]]) - len(waiting)
+    budget = value / SLOTS
+    new: list[dict[str, Any]] = []
+    for row in ranked.to_dict("records"):
+        if len(new) >= min(BUYS_A_DAY, free):
+            break
+        table = prices[row["symbol"]] if row["symbol"] in prices else _prices(row["symbol"])
+        if table.empty or float(table["Close"].iloc[-1]) * (1 + BUY_COST) > budget:
+            continue  # no price, or one share costs more than a slot
+        new.append({"symbol": row["symbol"], "name": row.get("name") or None, "status": "ordered",
+                    "ordered_at": known_at, "session": session, "budget": budget})
+
+    closes = nifty["Close"] if not nifty.empty else pd.Series(dtype=float)
+    with _connection() as conn:
+        if known is None:
+            conn.execute("INSERT INTO paper_account VALUES (1, ?, ?, ?)", (session, START_CASH, cash))
+        conn.execute("UPDATE paper_account SET cash = ?", (cash,))
+        for trade in held + ordered + new:
+            _save(conn, trade)
+        conn.execute("INSERT INTO paper_days VALUES (?, ?, ?, ?)",
+                     (session, value, cash, float(closes.iloc[-1]) if len(closes) else None))
+    logger.info(f"Paper portfolio: {rupees(value)} on {session}, {len(holding)} held, {len(new)} ordered")
+    return True
+
+
+def _load_stocks() -> pd.DataFrame:
+    """The current results with the value and near-high marks the main pick needs."""
+    return load_results()[0] if store.has_results() else pd.DataFrame()
+
+
+# ---------------------------------------------------------------- words
+
+def rupees(value: float) -> str:
+    """₹12,34,567: whole rupees with Indian grouping."""
+    digits = f"{abs(round(value)):d}"
+    head, tail = digits[:-3], digits[-3:]
+    groups = []
+    while head:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    return ("-" if round(value) < 0 else "") + "₹" + ",".join([*groups, tail])
+
+
+def percent(fraction: float) -> str:
+    text = f"{fraction * 100:+.1f}%"
+    return "0.0%" if text in ("+0.0%", "-0.0%") else text
+
+
+def nifty_return(history: list[dict[str, Any]]) -> Optional[float]:
+    """The Nifty 50 from the portfolio's first day to its latest."""
+    known = [d["nifty"] for d in history if d["nifty"]]
+    return known[-1] / known[0] - 1 if known else None
+
+
+def _short(trade: dict[str, Any]) -> str:
+    return trade["symbol"].removesuffix(".NS")
+
+
+def message() -> Optional[str]:
+    """The latest day in a few lines; None before the portfolio starts."""
+    history, start = days(), account()
+    if not history or start is None:
+        return None
+    today = history[-1]
+    since = history[-2]["day"] if len(history) > 1 else ""
+    held, sold = trades("held"), trades("sold")
+    bought = [_short(t) for t in held + sold if since < t["entry_date"] <= today["day"]]
+    sales = [f"{_short(t)} ({percent(net_return(t))})" for t in sold if since < t["exit_date"] <= today["day"]]
+    nifty = nifty_return(history)
+    lines = [
+        f"Paper portfolio, {date.fromisoformat(today['day']):%d %b}: {rupees(today['value'])} "
+        f"({percent(today['value'] / start['start_cash'] - 1)})",
+        f"Nifty 50 since start: {percent(nifty) if nifty is not None else 'not known'}",
+        f"Bought: {', '.join(bought) or 'none'}. Sold: {', '.join(sales) or 'none'}",
+        f"Buying next session: {', '.join(_short(t) for t in trades('ordered')) or 'none'}",
+    ]
+    selling = [_short(t) for t in held if t["sell_next"]]
+    if selling:
+        lines.append(f"Selling next session: {', '.join(selling)}")
+    lines.append(f"Holding {len(held)} of {SLOTS}")
+    return "\n".join(lines)
