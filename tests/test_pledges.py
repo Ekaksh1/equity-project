@@ -11,6 +11,19 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 QUARTER = date(2026, 9, 30)
 
 
+def shares(context: str, number: int) -> str:
+    return f'<in-bse-shp:NumberOfShares contextRef="{context}" unitRef="shares">{number}</in-bse-shp:NumberOfShares>'
+
+
+NEW_DECLARATION = "WhetherAnySharesHeldByPromotersAreEncumberedUnderPledged"
+OLD_DECLARATION = "WhetherAnySharesHeldByPromotersArePledgeOrOtherwiseEncumbered"
+PROMOTER_500 = shares("ShareholdingOfPromoterAndPromoterGroup_ContextI", 500)
+
+
+def declared(answer: str, tag: str = NEW_DECLARATION) -> str:
+    return "".join(f'<in-bse-shp:{t} contextRef="MainI">{answer}</in-bse-shp:{t}>' for t in (tag, tag + "ForPromoterAndPromoterGroup"))
+
+
 class ReadFilingTests(unittest.TestCase):
     def test_reads_new_layout(self):
         f = pledges.read_filing((FIXTURES / "shp_new.xml").read_text(encoding="utf-8"), QUARTER)
@@ -24,10 +37,29 @@ class ReadFilingTests(unittest.TestCase):
     def test_missing_promoter_context_gives_none(self):
         self.assertIsNone(pledges.read_filing("<xbrl/>", QUARTER))
 
-    def test_no_pledge_tag_means_nothing_pledged(self):
-        xml = ('<in-bse-shp:NumberOfShares contextRef="ShareholdingOfPromoterAndPromoterGroup_ContextI" '
-               'unitRef="shares">500</in-bse-shp:NumberOfShares>')
-        self.assertEqual(pledges.read_filing(xml, QUARTER), Filing(QUARTER, 500, 0, "pledged"))
+    def test_declared_unpledged_without_a_figure_means_nothing_pledged(self):
+        self.assertEqual(pledges.read_filing(PROMOTER_500 + declared("false"), QUARTER), Filing(QUARTER, 500, 0, "pledged"))
+        self.assertEqual(pledges.read_filing(PROMOTER_500 + declared("false", OLD_DECLARATION), QUARTER),
+                         Filing(QUARTER, 500, 0, "encumbered"))
+
+    def test_declared_pledged_without_a_figure_is_unreadable(self):
+        self.assertIsNone(pledges.read_filing(PROMOTER_500 + declared("true"), QUARTER))
+        self.assertIsNone(pledges.read_filing(PROMOTER_500 + declared("true", OLD_DECLARATION), QUARTER))
+
+    def test_no_figure_and_no_declaration_is_unreadable(self):
+        self.assertIsNone(pledges.read_filing(PROMOTER_500, QUARTER))
+
+    def test_pledge_that_is_not_a_number_is_unreadable(self):
+        tag = "in-bse-shp:NumberOfSharesEncumberedUnderPledged"
+        xml = PROMOTER_500 + f'<{tag} contextRef="ShareholdingOfPromoterAndPromoterGroup_ContextI">n/a</{tag}>'
+        self.assertIsNone(pledges.read_filing(xml + declared("true"), QUARTER))
+        self.assertIsNone(pledges.read_filing(xml, QUARTER))
+
+    def test_renamed_promoter_group_is_not_no_promoters(self):
+        # 500 of the 600 shares belong to a group this code does not know
+        xml = (PROMOTER_500.replace("ShareholdingOfPromoterAndPromoterGroup", "PromoterHoldingNewName")
+               + shares("PublicShareholding_ContextI", 100) + shares("ShareholdingPattern_ContextI", 600))
+        self.assertIsNone(pledges.read_filing(xml, QUARTER))
 
     def test_share_none_without_promoters(self):
         self.assertIsNone(pledges.share(Filing(QUARTER, 0, 0, "pledged")))
@@ -272,8 +304,8 @@ def pd_isna(value) -> bool:
     return bool(pd.isna(value))
 
 
-NO_PROMOTER_XML = ('<in-bse-shp:NumberOfShares contextRef="SharesHeldByNonPromoterNonPublicShareholders_ContextI" '
-                   'unitRef="shares">5</in-bse-shp:NumberOfShares>')
+NO_PROMOTER_XML = (shares("PublicShareholding_ContextI", 95) + shares("SharesHeldByNonPromoterNonPublicShareholders_ContextI", 5)
+                   + shares("ShareholdingPattern_ContextI", 100))
 
 
 class ReviewFixTests(unittest.TestCase):
@@ -408,3 +440,112 @@ class CheckAgainTests(unittest.TestCase):
         nse = FakeNse(refuse={"A"})
         self.run_twice(nse, "A.NS")
         self.assertEqual(nse.asked, ["A", "A"])
+
+
+class NseTroubleTests(unittest.TestCase):
+    """What refresh does when NSE half works, waits on a quarter, or corrects a filing."""
+
+    TODAY = date(2026, 12, 25)
+
+    def setUp(self):
+        import tempfile
+        from unittest.mock import patch
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = Path(tmp.name) / "history.db"
+        p = patch.object(pledges, "_pause", lambda: None)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def store(self, symbol, quarter, read_at, pledged=0):
+        from src import database
+        database.save_pledge(symbol, Filing(quarter, 100, pledged, "pledged"), db_path=self.db)
+        with database.get_connection(self.db) as conn:
+            conn.execute("UPDATE pledges SET read_at = ? WHERE symbol = ?", (read_at, symbol))
+
+    def refresh(self, symbols, nse, today=None):
+        return pledges.refresh(symbols, today or self.TODAY, session=nse, db_path=self.db)
+
+    def test_file_server_refusing_three_in_a_row_stops(self):
+        names = ["A", "B", "C", "D", "E"]
+        nse = FakeNse({n: [row("30-SEP-2026", f"https://x/{n}.xml")] for n in names})
+        tried = []
+
+        def refuse(url):
+            tried.append(url)
+            raise pledges.NseRefused("timed out")
+        nse.text = refuse
+        result = self.refresh([f"{n}.NS" for n in names], nse)
+        self.assertTrue(result["stopped"])
+        self.assertEqual(len(tried), 3)
+
+    def test_block_page_instead_of_a_filing_is_a_refusal(self):
+        from unittest.mock import patch
+        session = pledges.NseSession.__new__(pledges.NseSession)
+        with patch.object(pledges.NseSession, "_get", return_value=b"<html>Access Denied</html>"):
+            with self.assertRaises(pledges.NseRefused):
+                session.text("https://x/f.xml")
+        with patch.object(pledges.NseSession, "_get", return_value=NEW_XML.encode()):
+            self.assertEqual(session.text("https://x/f.xml"), NEW_XML)
+
+    def test_empty_lists_for_everyone_are_not_checks(self):
+        from src import database
+        nse = FakeNse()
+        result = self.refresh(["A.NS", "B.NS", "C.NS", "D.NS"], nse)
+        self.assertTrue(result["stopped"])
+        self.assertEqual(nse.asked, ["A", "B", "C"])
+        self.assertEqual(database.pledge_checks(self.db), {})
+
+    def test_empty_lists_beside_a_real_one_are_checks(self):
+        from src import database
+        nse = FakeNse({"D": [row("30-SEP-2026")]})
+        self.refresh(["D.NS", "A.NS", "B.NS", "C.NS"], nse)
+        self.assertTrue({"A.NS", "B.NS", "C.NS"} <= set(database.pledge_checks(self.db)))
+
+    def test_empty_list_for_a_stock_that_had_filings_is_a_refusal(self):
+        from src import database
+        self.store("A.NS", date(2026, 6, 30), "2026-07-25T16:30:00")
+        result = self.refresh(["A.NS"], FakeNse())
+        self.assertIn("A.NS", result["failed"])
+        self.assertEqual(database.pledge_checks(self.db), {})
+
+    def test_waiting_for_a_new_quarter_asks_weekly(self):
+        self.store("A.NS", QUARTER, "2026-12-25T19:48:00")
+        nse = FakeNse({"A": [row("30-SEP-2026")]})
+        for day in range(4, 21):  # 4 to 20 January
+            self.refresh(["A.NS"], nse, date(2027, 1, day))
+        self.assertEqual(len(nse.asked), 3)  # 4, 12 and 20 January
+
+    def test_new_quarter_is_read_when_it_appears(self):
+        from src import database
+        self.store("A.NS", QUARTER, "2026-12-25T19:48:00")
+        self.refresh(["A.NS"], FakeNse({"A": [row("30-SEP-2026")]}), date(2027, 1, 4))
+        result = self.refresh(["A.NS"], FakeNse({"A": [row("31-DEC-2026"), row("30-SEP-2026")]}), date(2027, 1, 12))
+        self.assertEqual(result["read"], 1)
+        self.assertIn(date(2026, 12, 31), database.stored_quarters("A.NS", self.db))
+
+    def test_corrected_filing_is_read_again(self):
+        from src import database
+        self.store("A.NS", QUARTER, "2026-10-22T16:30:00", pledged=1)
+        fixed = {**row("30-SEP-2026"), "broadcastDate": "10-NOV-2026 16:20:31"}
+        result = self.refresh(["A.NS"], FakeNse({"A": [fixed]}))
+        self.assertEqual(result["read"], 1)
+        self.assertEqual(database.latest_pledges(self.db)["pledged_shares"].iloc[0], 7700000)
+
+    def test_uncorrected_filing_is_not_read_again(self):
+        self.store("A.NS", QUARTER, "2026-10-22T16:30:00", pledged=1)
+        for sent in ("21-OCT-2026 14:13:35", None, "soon"):
+            nse = FakeNse({"A": [{**row("30-SEP-2026"), "broadcastDate": sent}]})
+            self.refresh(["A.NS"], nse, date(2026, 12, 25))
+            self.assertEqual(nse.read, [])
+
+    def test_looking_for_corrections_is_spread_out_oldest_first(self):
+        count = pledges.CORRECTION_CHECKS + 5
+        symbols = [f"S{i}.NS" for i in range(count)]
+        for i, symbol in enumerate(symbols):
+            self.store(symbol, QUARTER, f"2026-10-{25 if i < 5 else 24}T16:30:00")
+        nse = FakeNse({s[:-3]: [row("30-SEP-2026")] for s in symbols})
+        self.refresh(symbols, nse)
+        self.assertEqual(sorted(nse.asked), sorted(s[:-3] for s in symbols[5:]))
+        self.refresh(symbols, nse)
+        self.assertEqual(sorted(nse.asked), sorted(s[:-3] for s in symbols))
