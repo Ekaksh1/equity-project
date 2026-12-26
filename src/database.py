@@ -78,6 +78,22 @@ CREATE TABLE IF NOT EXISTS pledge_checks (  -- when NSE last answered about a st
     symbol TEXT PRIMARY KEY,
     checked_at TEXT NOT NULL     -- a date, e.g. 2026-12-25
 );
+-- The two bank tables only add to the file, so they did not need a new schema version.
+CREATE TABLE IF NOT EXISTS bank_results (  -- slow to rebuild: never cleared with the results
+    symbol TEXT NOT NULL,
+    quarter TEXT NOT NULL,       -- e.g. 2026-09-30
+    gross_bad REAL,              -- all fractions; NULL when the filing did not clearly give it
+    net_bad REAL,
+    covered REAL,
+    cet1 REAL,
+    profit_on_assets REAL,       -- a year; only quarters filed with a balance sheet
+    read_at TEXT NOT NULL,
+    PRIMARY KEY (symbol, quarter)
+);
+CREATE TABLE IF NOT EXISTS bank_checks (  -- when NSE last answered about a bank
+    symbol TEXT PRIMARY KEY,
+    checked_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS signals (
     symbol TEXT NOT NULL,
     signal_date TEXT NOT NULL,   -- breakout: its price bar; main pick: the day of the run
@@ -427,9 +443,17 @@ def pledge_read_times(db_path: Optional[Union[str, Path]] = None) -> dict[str, d
 
 
 def pledge_checks(db_path: Optional[Union[str, Path]] = None) -> dict[str, date]:
+    return _checked_days("pledge_checks", db_path)
+
+
+def bank_checks(db_path: Optional[Union[str, Path]] = None) -> dict[str, date]:
+    return _checked_days("bank_checks", db_path)
+
+
+def _checked_days(table: str, db_path: Optional[Union[str, Path]]) -> dict[str, date]:
     init_schema(db_path)
     with get_connection(db_path) as conn:
-        rows = conn.execute("SELECT symbol, checked_at FROM pledge_checks").fetchall()
+        rows = conn.execute(f"SELECT symbol, checked_at FROM {table}").fetchall()
     found = {}
     for row in rows:
         try:
@@ -444,3 +468,44 @@ def stored_quarters(symbol: str, db_path: Optional[Union[str, Path]] = None) -> 
     with get_connection(db_path) as conn:
         rows = conn.execute("SELECT quarter FROM pledges WHERE symbol = ?", (symbol,)).fetchall()
     return {date.fromisoformat(row["quarter"]) for row in rows}
+
+
+BANK_FIGURES = ["gross_bad", "net_bad", "covered", "cet1", "profit_on_assets"]
+
+
+def save_bank_results(symbol: str, results: Any, db_path: Optional[Union[str, Path]] = None) -> None:
+    """Store one quarter's figures (a ``bank_health.BankResults``), replacing that quarter if read before."""
+    init_schema(db_path)
+    with get_connection(db_path) as conn:
+        conn.execute(
+            f"INSERT OR REPLACE INTO bank_results (symbol, quarter, {', '.join(BANK_FIGURES)}, read_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (symbol, results.quarter.isoformat(), *(getattr(results, name) for name in BANK_FIGURES), _now()))
+
+
+def bank_results(db_path: Optional[Union[str, Path]] = None) -> dict[str, list[Any]]:
+    """Each bank's stored quarters, newest first."""
+    from src.bank_health import BankResults
+
+    init_schema(db_path)
+    with get_connection(db_path) as conn:
+        rows = conn.execute("SELECT * FROM bank_results ORDER BY symbol, quarter DESC").fetchall()
+    found: dict[str, list[Any]] = {}
+    for row in rows:
+        found.setdefault(row["symbol"], []).append(
+            BankResults(date.fromisoformat(row["quarter"]), *(row[name] for name in BANK_FIGURES)))
+    return found
+
+
+def bank_read_times(db_path: Optional[Union[str, Path]] = None) -> dict[tuple[str, date], datetime]:
+    """When each stored bank quarter was read."""
+    init_schema(db_path)
+    with get_connection(db_path) as conn:
+        rows = conn.execute("SELECT symbol, quarter, read_at FROM bank_results").fetchall()
+    return {(r["symbol"], date.fromisoformat(r["quarter"])): datetime.fromisoformat(r["read_at"]) for r in rows}
+
+
+def mark_bank_checked(symbol: str, day: date, db_path: Optional[Union[str, Path]] = None) -> None:
+    """Note that NSE answered about the bank on this day, whether or not it had new results."""
+    init_schema(db_path)
+    with get_connection(db_path) as conn:
+        conn.execute("INSERT OR REPLACE INTO bank_checks (symbol, checked_at) VALUES (?, ?)", (symbol, day.isoformat()))

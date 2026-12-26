@@ -41,6 +41,7 @@ class FakeSteps(unittest.TestCase):
             ("scan_breakouts", step(2, 1)),
             ("scan_swings", step(3, 4)),
             ("scan_pledges", step(4, 5)),
+            ("scan_bank_health", step(5, 6)),
             ("set_uploaded_file_path", lambda path: None),
         ):
             p = patch.object(pipeline, name, value)
@@ -64,7 +65,7 @@ class TestPipelineStepEvents(FakeSteps):
         self.assertEqual(self.events(), [
             (0, "running", None), (0, "done", 3), (1, "running", None), (1, "done", 2),
             (2, "running", None), (2, "done", 1), (3, "running", None), (3, "done", 4),
-            (4, "running", None), (4, "done", 5),
+            (4, "running", None), (4, "done", 5), (5, "running", None), (5, "done", 6),
         ])
 
     def test_a_failed_step_reports_the_reason_and_the_rest_do_not_run(self):
@@ -79,19 +80,19 @@ class TestPipelineStepEvents(FakeSteps):
 
 
 class TestRunnerSteps(FakeSteps):
-    def test_a_full_run_lists_all_five_steps_done(self):
+    def test_a_full_run_lists_all_six_steps_done(self):
         self.assertTrue(runner.start(None, self.csv))
         state = runner.wait()
         self.assertEqual([(s.name, s.status, s.count) for s in state.steps], [
             ("Company info", "done", 3), ("F-Scores", "done", 2), ("Breakouts", "done", 1), ("Swing levels", "done", 4),
-            ("Pledges", "done", 5)])
+            ("Pledges", "done", 5), ("Bank health", "done", 6)])
         self.assertTrue(all(s.seconds is not None and s.seconds >= 0 for s in state.steps))
 
     def test_after_a_failure_later_steps_are_not_run(self):
         self.fail_at = 1
         runner.start(None, self.csv)
         state = runner.wait()
-        self.assertEqual([s.status for s in state.steps], ["done", "failed", "not run", "not run", "not run"])
+        self.assertEqual([s.status for s in state.steps], ["done", "failed", "not run", "not run", "not run", "not run"])
         self.assertEqual(state.steps[1].error, "step 1 broke")
 
     def test_a_run_that_fails_before_any_step_marks_them_not_run(self):
@@ -116,7 +117,7 @@ class TestRunnerSteps(FakeSteps):
             runner.start(None, self.csv)
             try:
                 self.assertTrue(reached.wait(10))
-                self.assertEqual([s.status for s in runner.get_state().steps], ["done", "running", "waiting", "waiting", "waiting"])
+                self.assertEqual([s.status for s in runner.get_state().steps], ["done", "running", "waiting", "waiting", "waiting", "waiting"])
             finally:
                 release.set()
             runner.wait()

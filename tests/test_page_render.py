@@ -39,6 +39,10 @@ def write_sample_results() -> None:
         "Classic Breakout": [True, False, False], "Classic Breakout Date": [pd.Timestamp("2026-12-22"), None, None],
         "Promoter pledge": [0.32, None, 0.008], "Pledge quarter": ["2026-09-30", None, "2022-09-30"],
         "Pledge kind": ["pledged", None, "encumbered"],
+        "Bank health": [None, 1.0, None], "Bank results quarter": [None, "2026-09-30", None],
+        "Bank Details": [None, json.dumps([["Falling bad loans", "pass", "1.11% of loans, was 1.24% a year ago"],
+                                           ["Bad loans provided for", "fail", "66.91% of bad loans"],
+                                           ["Core capital", "unknown", ""]]), None],
     }))
     store.write_swings(pd.DataFrame({
         "symbol": ["TCS.NS"], "Date": ["2026-10-01 00:00:00+05:30"], "Swing Type": ["swing_low"], "Swing Price": [2400.0],
@@ -82,7 +86,8 @@ class TestPagesRender(unittest.TestCase):
                                      "Promoters have pledged 32% of their shares (Sep 2026)", "Promoter pledge",
                                      "32% of promoter shares pledged (Sep 2026)"],
             "/stocks?stock=ITC.NS": ["0.8% of promoter shares pledged or otherwise tied up (Sep 2022)"],
-            "/stocks?stock=HDFCBANK.NS": ["HDFC Bank"],
+            "/stocks?stock=HDFCBANK.NS": ["Bank health: 1 of 5 checks pass, 1 not known (Sep 2026 results)",
+                                          "Bad loans provided for: 66.91% of bad loans", "The bank gave no figures for these."],
             "/performance": ["Track record", "No breakouts recorded yet"],
             "/performance?tab=backtest": ["No backtest yet"],
             "/settings": ["Runs use", "Run history", "Yahoo data check", "Database backup", "No backup yet"],

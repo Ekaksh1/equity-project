@@ -9,8 +9,11 @@ from typing import Any, Callable, Iterable, Iterator, Optional, Union
 import pandas as pd
 from tqdm import tqdm
 
-from src import database, distress, high52, history, pledges, settings, store
+from src import bank_health, database, distress, high52, history, pledges, settings, store
 from src.config import (
+    BANK_DETAILS_COLUMN,
+    BANK_QUARTER_COLUMN,
+    BANK_SCORE_COLUMN,
     BREAKOUT_DATE_COLUMN_TEMPLATE,
     BREAKOUT_TYPE_COLUMN_TEMPLATE,
     DATA_DIR,
@@ -541,7 +544,38 @@ def scan_pledges() -> int:
     return read
 
 
-STEP_NAMES = {0: "Company info", 1: "F-Scores", 2: "Breakouts", 3: "Swing levels", 4: "Pledges"}
+def scan_bank_health() -> int:
+    """Read banks' new quarterly results from NSE, then write each bank's health score into the results.
+
+    Never fails the run: if NSE cannot be reached, the stored quarters are still scored.
+    Returns the number of filings read.
+    """
+    if not store.has_results():
+        raise FileNotFoundError("No results yet. Run gather_equity_info (Company info) first.")
+    df = store.read_stocks()
+    banks = df[df["industry"].map(bank_health.is_bank)] if "industry" in df.columns else df.iloc[0:0]
+    read = 0
+    try:
+        result = bank_health.refresh(banks["symbol"].dropna().astype(str).tolist(), date.today())
+        read = result["read"]
+        logger.info(f"Bank health: {read} filings read, {len(result['failed'])} failed"
+                    + (", stopped early" if result["stopped"] else ""))
+    except Exception as e:
+        logger.error(f"Bank health: could not check NSE: {e}")
+    try:
+        stored = database.bank_results()
+        health = {s: bank_health.assess(stored.get(s, []), date.today()) for s in banks["symbol"]}
+        found = {s: h for s, h in health.items() if h is not None}
+        df[BANK_SCORE_COLUMN] = pd.to_numeric(df["symbol"].map({s: h.score for s, h in found.items()}), errors="coerce").astype(float)
+        df[BANK_QUARTER_COLUMN] = df["symbol"].map({s: h.quarter.isoformat() for s, h in found.items()}).astype(object)
+        df[BANK_DETAILS_COLUMN] = df["symbol"].map({s: json.dumps(h.checks) for s, h in found.items()}).astype(object)
+        store.write_stocks(df)
+    except Exception as e:  # an extra: it must never fail the run
+        logger.error(f"Bank health: could not write the scores: {e}")
+    return read
+
+
+STEP_NAMES = {0: "Company info", 1: "F-Scores", 2: "Breakouts", 3: "Swing levels", 4: "Pledges", 5: "Bank health"}
 
 
 def run_full_pipeline(csv_file_path: Optional[Union[str, Path]] = None, source: str = "command line") -> dict[str, Any]:
@@ -564,7 +598,9 @@ def run_full_pipeline(csv_file_path: Optional[Union[str, Path]] = None, source: 
         step2 = _run_reported(2, scan_breakouts)
         step3 = _run_reported(3, scan_swings)
         step4 = _run_reported(4, scan_pledges)
-        run["summary"] = f"{step1} stocks scored, {step2} breakouts, {step3} swing levels, {step4} pledges read"
+        step5 = _run_reported(5, scan_bank_health)
+        run["summary"] = (f"{step1} stocks scored, {step2} breakouts, {step3} swing levels, {step4} pledges read, "
+                          f"{step5} bank results read")
         return {
             "step0_gathered": step0,
             "step0_failed": failures,
@@ -572,6 +608,7 @@ def run_full_pipeline(csv_file_path: Optional[Union[str, Path]] = None, source: 
             "step2_breakouts": step2,
             "step3_swings": step3,
             "step4_pledges": step4,
+            "step5_bank_results": step5,
         }
 
 
@@ -582,7 +619,7 @@ def run_step(
     source: str = "command line",
 ) -> int:
     if step_num not in STEP_NAMES:
-        raise ValueError(f"Invalid step number: {step_num}. Must be 0-4.")
+        raise ValueError(f"Invalid step number: {step_num}. Must be 0-5.")
     failures = {} if failures is None else failures
     steps = {
         0: lambda: gather_equity_info(csv_file_path, failures=failures),
@@ -590,6 +627,7 @@ def run_step(
         2: scan_breakouts,
         3: scan_swings,
         4: scan_pledges,
+        5: scan_bank_health,
     }
     csv_path = Path(csv_file_path) if csv_file_path else None
     with _exclusive_run(), history.recorded_run(STEP_NAMES[step_num], source, csv_path) as run:

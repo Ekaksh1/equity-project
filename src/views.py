@@ -3,15 +3,19 @@
 Pure functions apart from ``daily_run_since``: no NiceGUI here, so all of it is tested directly.
 """
 
+import json
 import re
 from datetime import datetime
 from typing import Any, Optional
 
 import pandas as pd
 
-from src import distress, pledges
+from src import bank_health, distress, pledges
 from src.changes import RunChanges
 from src.config import (
+    BANK_DETAILS_COLUMN,
+    BANK_QUARTER_COLUMN,
+    BANK_SCORE_COLUMN,
     F_SCORE_COLUMN,
     F_SCORE_NOT_APPLICABLE,
     F_SCORE_STATUS_COLUMN,
@@ -72,16 +76,40 @@ def _status(stock: pd.Series) -> str:
     return "" if _missing(value) else str(value)
 
 
+def bank_rows(stock: pd.Series) -> list[tuple[str, str, str]]:
+    """A bank's five health checks as (name, result, figures), or [] when there are none."""
+    text = stock.get(BANK_DETAILS_COLUMN)
+    try:
+        return [(str(name), str(result), str(figures)) for name, result, figures in json.loads(text)]
+    except (TypeError, ValueError):
+        return []
+
+
+def _bank_score(stock: pd.Series) -> Optional[int]:
+    value = stock.get(BANK_SCORE_COLUMN)
+    return None if _missing(value) else int(value)
+
+
 def table_label(stock: pd.Series) -> Optional[str]:
     """What the F-Score column says for a stock without a score, or None when it has one."""
     if _score(stock) is not None:
         return None
+    bank = _bank_score(stock)
+    if bank is not None:
+        return f"Bank health {bank}/{bank_health.MAX_SCORE}"
     return "Not scored (bank, insurer or lender)" if _status(stock) == F_SCORE_NOT_APPLICABLE else "Not scored"
 
 
 def verdict(stock: pd.Series) -> str:
     """One sentence on a stock's finances and breakout."""
     score = _score(stock)
+    bank = _bank_score(stock)
+    if score is None and bank is not None:
+        unknown = sum(result == "unknown" for _, result, _ in bank_rows(stock))
+        quarter = stock.get(BANK_QUARTER_COLUMN)
+        when = "" if _missing(quarter) else f" ({pd.Timestamp(quarter):%b %Y} results)"
+        return (f"Bank health: {bank} of {bank_health.MAX_SCORE} checks pass"
+                + (f", {unknown} not known" if unknown else "") + f"{when}. {_breakout_text(stock)}")
     if score is None:
         status = _status(stock)
         if status == F_SCORE_NOT_APPLICABLE:
@@ -95,13 +123,15 @@ def verdict(stock: pd.Series) -> str:
         checks = f"{passes} of {len(SIGNALS)} checks pass" + (f", {unknown} not known" if unknown else "")
     else:  # an older or imported workbook: the score without the nine results behind it
         checks = f"F-Score {score:g} of 9; the checks were not saved"
+    return f"{band} finances: {checks}. {_breakout_text(stock)}"
+
+
+def _breakout_text(stock: pd.Series) -> str:
     flag = stock.get("breakout")
-    if not _missing(flag) and bool(flag):
-        date = short_date(stock.get("Classic Breakout Date"))
-        breakout = f"Breakout on {date}." if date else "Breakout."
-    else:
-        breakout = "No breakout."
-    return f"{band} finances: {checks}. {breakout}"
+    if _missing(flag) or not bool(flag):
+        return "No breakout."
+    date = short_date(stock.get("Classic Breakout Date"))
+    return f"Breakout on {date}." if date else "Breakout."
 
 
 def grouped_checks(rows: list[tuple[str, str, str]]) -> dict[str, list[tuple[str, str]]]:

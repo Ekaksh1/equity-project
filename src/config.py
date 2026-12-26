@@ -61,6 +61,10 @@ Z_SCORE_COLUMN: str = "Altman Z-Score"
 PLEDGE_COLUMN: str = "Promoter pledge"
 PLEDGE_QUARTER_COLUMN: str = "Pledge quarter"
 PLEDGE_KIND_COLUMN: str = "Pledge kind"
+# Banks only (src/bank_health.py): checks passed out of 5, the results' quarter, and JSON of the checks.
+BANK_SCORE_COLUMN: str = "Bank health"
+BANK_QUARTER_COLUMN: str = "Bank results quarter"
+BANK_DETAILS_COLUMN: str = "Bank Details"
 F_SCORE_SIGNAL_COLUMN_TEMPLATE: str = "Signal: {signal}"
 # JSON of the figures behind each signal, for the details view (left out of downloads).
 F_SCORE_DETAILS_COLUMN: str = "Signal Details"

@@ -8,6 +8,7 @@ import pandas as pd
 
 from src import high52, settings, store
 from src.config import (
+    BANK_DETAILS_COLUMN,
     F_SCORE_COLUMN,
     F_SCORE_DETAILS_COLUMN,
     F_SCORE_SIGNAL_COLUMN_TEMPLATE,
@@ -177,7 +178,7 @@ def signal_rows(stock: pd.Series) -> list[tuple[str, str, str]]:
 
 def download_frame(df: pd.DataFrame) -> pd.DataFrame:
     """The columns worth having in a download."""
-    return df.drop(columns=[F_SCORE_DETAILS_COLUMN, "breakout"], errors="ignore")
+    return df.drop(columns=[F_SCORE_DETAILS_COLUMN, BANK_DETAILS_COLUMN, "breakout"], errors="ignore")
 
 
 def chart_options(hist: pd.DataFrame, swings: pd.DataFrame, support: float, resistance: float) -> dict[str, Any]:

@@ -40,7 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--install-schedule", action="store_true", help="Turn on the daily automatic run (Windows Task Scheduler)")
     parser.add_argument("--remove-schedule", action="store_true", help="Turn off the daily automatic run")
-    parser.add_argument("--step", type=int, choices=list(STEP_NAMES.keys()), help="Run specific pipeline step (0-4; 4 reads promoter pledges from NSE)")
+    parser.add_argument("--step", type=int, choices=list(STEP_NAMES.keys()), help="Run specific pipeline step (0-5; 4 reads promoter pledges and 5 bank results from NSE)")
     parser.add_argument("--csv-file", type=str, help="Path to CSV file with stock symbols")
     parser.add_argument(
         "--list", choices=["nifty50", "niftynext50", "nifty100", "nifty200", "nifty500", "niftymidcap150", "niftysmallcap250"],

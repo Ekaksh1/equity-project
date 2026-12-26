@@ -58,6 +58,7 @@ python run.py --mode cli --step 1  # Calculate F1 scores
 python run.py --mode cli --step 2  # Scan breakout patterns
 python run.py --mode cli --step 3  # Scan swing highs/lows
 python run.py --mode cli --step 4  # Read promoter pledges from NSE
+python run.py --mode cli --step 5  # Read banks' quarterly results from NSE
 
 # Try other scan settings for one run (saved settings stay as they are)
 python run.py --mode cli --fscore-cutoff 6 --swing-window 3
@@ -103,6 +104,7 @@ equity-project/
 │   ├── lowvol.py       # Monthly basket of the calmest stocks, for the backtest
 │   ├── distress.py     # Altman Z-Score: a warning for weak balance sheets
 │   ├── pledges.py      # Promoter pledges from NSE shareholding filings: a risk warning
+│   ├── bank_health.py  # A 0-5 health score for banks from their quarterly results on NSE
 │   ├── track.py        # Track record of breakouts and main picks against the Nifty 50
 │   ├── track_page.py   # The Track record tab
 │   ├── backtest_page.py # The Backtest tab
@@ -296,6 +298,14 @@ average assets, so each check needs three years of balance sheets.
   most runs read none. Older filings (before about 2023) count other encumbered shares too, and
   say "pledged or otherwise tied up". If NSE cannot be reached, the step keeps the stored
   figures and the run goes on. It never changes the F-Score or the main pick.
+- **Bank health** gives banks a score of 0-5, since the F-Score does not suit them. One point each for:
+  bad loans a smaller share of loans than a year ago; bad loans after provisions of 0.5% of loans or
+  less; at least 70% of bad loans provided for; profit of at least 1% of assets a year; and core
+  capital (CET1) of at least 12%. The figures come from the quarterly results banks file with NSE,
+  read by the run's Bank health step and kept when results are cleared. A figure the bank does not
+  give is "not known", never a fail. It is a health check, not a buy signal: the cutoffs are
+  judgement and are not tested against returns, and the main pick, the filters and the breakout
+  scan do not use it. Other lenders do not file bad loans or capital there, so they stay unscored.
 - **Near the 52-week high** means the last close is within 10% of the year's highest price (the
   day's high where known; a stock needs 200 days of prices). Studies of Indian stocks found it a
   steadier signal than plain momentum. The Stocks page has a Near high chip and a From high column;

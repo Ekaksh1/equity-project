@@ -163,7 +163,12 @@ Goal: the app opens on a short list of what changed today and why each stock is 
     Re-check the cutoff after P0.2, P0.4 and P2.1, because all three change the scores.
   - Done 2026-12-24: Strong is 7-9, Mixed 4-6, Weak 0-3; the breakout scan takes 4 or more.
 
-- [ ] **P2.7 Add a separate score for banks and lenders (L)** `[idea]`
+- [x] **P2.7 Add a separate score for banks and lenders (L)** `[idea]`
+  Done 2026-12-26 for banks: "Bank health" 0-5 (`src/bank_health.py`, run step 5), from the quarterly
+  results on NSE. All 26 Nifty 500 banks give every figure. The 35 other lenders (Bajaj Finance and
+  the like) file no bad loans or capital there, so they stay unscored; they need another source.
+  In September 2026 every bank passed the falling-bad-loans and capital checks, so those two are
+  warnings for worse times rather than ways to tell banks apart. Cutoffs are not backtested.
   - They have no quality check today. Candidates: return on assets, capital ratio and bad loans, but
     Yahoo does not provide the last two, so this needs another data source.
 

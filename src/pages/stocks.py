@@ -336,7 +336,8 @@ def _figures(stock: pd.Series, symbol: str) -> None:
 
 
 def _checks(stock: pd.Series) -> None:
-    rows = signal_rows(stock)
+    bank = views.bank_rows(stock)
+    rows = signal_rows(stock) or bank
     if not rows:
         return
     groups = views.grouped_checks(rows)
@@ -362,7 +363,7 @@ def _checks(stock: pd.Series) -> None:
                     check("✓", "up", name, figures)
     if groups["unknown"]:
         with ui.expansion(f"Not known ({len(groups['unknown'])})").classes("w-full"):
-            ui.label("Yahoo gave no figures for these.").classes("soft")
+            ui.label(f"{'The bank' if rows is bank else 'Yahoo'} gave no figures for these.").classes("soft")
             for name, figures in groups["unknown"]:
                 check("?", "soft", name, figures)
 
