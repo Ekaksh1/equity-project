@@ -41,6 +41,11 @@ class TestSymbols(unittest.TestCase):
                 self.assertEqual(normalize_stock_symbol(raw), expected)
                 self.assertTrue(validate_stock_symbol(expected))
 
+    def test_yahoo_gets_bagmane_reit_under_its_own_symbol(self):
+        # NSE lists Bagmane Prime Office REIT as BAGMANE; Yahoo only knows BAGMANE-RR.NS.
+        self.assertEqual(yahoo_symbol("BAGMANE.NS"), "BAGMANE-RR.NS")
+        self.assertEqual(yahoo_symbol("EMBASSY.NS"), "EMBASSY.NS")
+
     def test_yahoo_gets_us_stocks_without_suffix(self):
         self.assertEqual(yahoo_symbol("AAPL.US"), "AAPL")
         self.assertEqual(yahoo_symbol("M&M.NS"), "M&M.NS")

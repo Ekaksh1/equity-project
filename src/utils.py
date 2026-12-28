@@ -179,8 +179,14 @@ def normalize_stock_symbol(symbol: str, default_suffix: Optional[str] = None) ->
     return cleaned
 
 
+# NSE symbols Yahoo lists under another name (it adds -RR to some REITs).
+YAHOO_NAMES: dict[str, str] = {"BAGMANE.NS": "BAGMANE-RR.NS"}
+
+
 def yahoo_symbol(symbol: str) -> str:
     """The symbol as Yahoo Finance expects it."""
+    if symbol in YAHOO_NAMES:
+        return YAHOO_NAMES[symbol]
     return symbol[: -len(US_SUFFIX)] if symbol.endswith(US_SUFFIX) else symbol
 
 
