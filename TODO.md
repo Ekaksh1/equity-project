@@ -337,7 +337,7 @@ signal with the backtest before it changes what the Today page shows.
   - The main pick can't be tested on Yahoo's statements, so new ones are recorded and measured live
     on the Track record tab; judge it there before putting it on Today.
 
-- [ ] **P5.6 Beyond the F-Score (L)** `[research]`
+- [x] **P5.6 Beyond the F-Score (L)** `[research]`: closed 2026-12-28.
   - Each is a second opinion to show beside the F-Score, not a replacement. Researched 2026-12-25:
     Yahoo statements cover 40-41 of 41 stocks for every statement-based measure below, but only
     4-5 years, so none of those can be backtested properly. Only low volatility can.
@@ -357,8 +357,9 @@ signal with the backtest before it changes what the Today page shows.
     (`src/distress.py`), shown below 1.1 in a stock's details and the watchlist; it never changes
     the pick. Financial, power and property companies are left out. On the Nifty 500 it is known
     for 355 of the 363 scored companies it applies to, and flags 26, including 3 of 49 main picks.
-  - [ ] **P5.6d Beneish M-Score warning** ("figures may be massaged"): weak and unstable evidence,
-    so low priority. A flag only, not for banks or lenders.
+  - [x] **P5.6d Beneish M-Score warning** ("figures may be massaged"): skipped 2026-12-28. The
+    Indian evidence is weak and unstable (Jain & Bose 2023), and with only 4-5 years of Yahoo
+    statements it could not be backtested. Not worth another unproven flag beside the F-Score.
   - Skipped: Magic Formula (practitioner backtests only) and accruals (contradictory in India; the F-Score already checks cash flow vs profit).
   - [x] **Promoter pledge warning** (strong risk evidence, Chauhan, Mishra & Spahr 2021): done
     2026-12-25 (`src/pledges.py`, run step 4 "Pledges"). Read from each NSE stock's quarterly
