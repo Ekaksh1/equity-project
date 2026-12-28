@@ -12,6 +12,8 @@
 - Splits and bonus issues change the share count. Dividends are left out, for the Nifty 50 too.
   A split Yahoo lists late is still applied, once.
 - An order with no price for 5 sessions is cancelled.
+- A holding with no price for 20 sessions (delisted or suspended) is sold at its last price less costs, marked "stopped
+  trading" and not bought again. A real delisting can lose more. Added 2026-12-28.
 
 **Storage:** three tables of its own in `history.db`, made on first use, so the shared schema version does not change.
 "Clear data" leaves them alone.

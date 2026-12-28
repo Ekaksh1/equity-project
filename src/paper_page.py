@@ -102,5 +102,5 @@ def paper_tab() -> None:
                     with cell():
                         stock_link(t["symbol"], t["name"] or "")
                     text_cell(f"{_day(t['entry_date'])} at {t['entry_price']:,.2f}")
-                    text_cell(f"{_day(t['exit_date'])} at {t['exit_price']:,.2f}")
+                    text_cell(f"{_day(t['exit_date'])} at {t['exit_price']:,.2f}{', stopped trading' if t['stopped'] else ''}")
                     _change(paper.net_return(t))

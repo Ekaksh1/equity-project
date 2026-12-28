@@ -26,6 +26,7 @@ START_CASH = 1_000_000.0
 SLOTS = 20
 BUYS_A_DAY = 2
 HOLD_SESSIONS = 60
+STOPPED_AFTER = 20  # sessions with no price before a holding is closed, e.g. when it is delisted
 CANCEL_AFTER = 5  # sessions an order waits for a price, e.g. when trading is suspended
 SLIPPAGE = 0.001  # assumed: you rarely get exactly the opening price
 TAX = 0.001  # securities transaction tax, each way
@@ -57,6 +58,8 @@ CREATE TABLE IF NOT EXISTS paper_trades (
     received REAL,               -- after costs
     splits TEXT,                 -- days of the splits already in shares, e.g. "2027-01-04 2027-02-01"
     last_price REAL,
+    last_day TEXT,               -- the session of last_price
+    stopped INTEGER NOT NULL DEFAULT 0,  -- sold because it had stopped trading
     sell_next INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS paper_days (
@@ -164,6 +167,17 @@ def _sell_if_due(trade: dict[str, Any], prices: pd.DataFrame) -> float:
     return received
 
 
+def _sell_if_stopped(trade: dict[str, Any], sessions: pd.DatetimeIndex, today: str) -> float:
+    """Close at the last known price after STOPPED_AFTER sessions with none. Returns the money received."""
+    if (sessions > pd.Timestamp(trade["last_day"])).sum() < STOPPED_AFTER:
+        return 0.0
+    price = trade["last_price"]
+    received = max(trade["shares"] * price * (1 - SELL_COST) - SALE_CHARGE, 0.0)
+    trade.update(status="sold", exit_date=today, exit_price=price, received=received, stopped=1, sell_next=0)
+    logger.warning(f"Paper portfolio: closed {trade['symbol']}, no price since {trade['last_day']}")
+    return received
+
+
 def _fill(order: dict[str, Any], prices: pd.DataFrame, cash: float, today: pd.Timestamp) -> float:
     """Buy at the first open after the order. Returns the money spent."""
     start = track.first_tradable_day(order["session"], order["ordered_at"])
@@ -182,7 +196,7 @@ def _fill(order: dict[str, Any], prices: pd.DataFrame, cash: float, today: pd.Ti
     entry_date = _iso(after.index[0])
     order.update(status="held", shares=float(shares), entry_date=entry_date, entry_price=price, paid=paid,
                  splits=" ".join(_splits_since(entry_date, prices)),  # already in the price Yahoo gives now
-                 last_price=float(prices["Close"].iloc[-1]))
+                 last_price=float(prices["Close"].iloc[-1]), last_day=_iso(prices.index[-1]))
     return paid
 
 
@@ -230,7 +244,8 @@ def update(known_at: str) -> bool:
 
     held, ordered = trades("held"), trades("ordered")
     prices = {t["symbol"]: _prices(t["symbol"]) for t in held + ordered}
-    ranked = _candidates(stocks, {t["symbol"] for t in held + ordered})
+    stopped = [t for t in trades("sold") if t["stopped"]]  # old results may still pick them
+    ranked = _candidates(stocks, {t["symbol"] for t in held + ordered + stopped})
     # The best picks too, so one symbol or an index day Yahoo skipped does not hide a session.
     for symbol in list(ranked["symbol"].head(BUYS_A_DAY)) if not ranked.empty else []:
         prices[symbol] = _prices(symbol)
@@ -246,11 +261,12 @@ def update(known_at: str) -> bool:
     cash = known["cash"] if known else START_CASH
     for trade in held:
         table = prices[trade["symbol"]]
-        if table.empty:
-            continue  # keeps its last known price
-        _split(trade, table)
-        trade["last_price"] = float(table["Close"].iloc[-1])
-        cash += _sell_if_due(trade, table)
+        if not table.empty:  # else it keeps its last known price
+            _split(trade, table)
+            trade.update(last_price=float(table["Close"].iloc[-1]), last_day=_iso(table.index[-1]))
+            cash += _sell_if_due(trade, table)
+        if trade["status"] == "held" and not nifty.empty:
+            cash += _sell_if_stopped(trade, nifty.index, session)
     for order in ordered:
         cash -= _fill(order, prices[order["symbol"]], cash, today)
 
@@ -324,7 +340,7 @@ def message() -> Optional[str]:
     since = history[-2]["day"] if len(history) > 1 else ""
     held, sold = trades("held"), trades("sold")
     bought = [_short(t) for t in held + sold if since < t["entry_date"] <= today["day"]]
-    sales = [f"{_short(t)} ({percent(net_return(t))})" for t in sold if since < t["exit_date"] <= today["day"]]
+    sales = [f"{_short(t)} ({percent(net_return(t))}{', stopped trading' if t['stopped'] else ''})" for t in sold if since < t["exit_date"] <= today["day"]]
     nifty = nifty_return(history)
     lines = [
         f"Paper portfolio, {date.fromisoformat(today['day']):%d %b}: {rupees(today['value'])} "

@@ -167,6 +167,41 @@ class TestHolding(PaperCase):
         self.assertAlmostEqual(paper.days()[-1]["value"], value)
 
 
+class TestStoppedTrading(PaperCase):
+    def hold_until(self, last, prices, picked=pd.DataFrame()):  # noqa: B008
+        """Buy A at session 1, then run every session up to last with these prices for it."""
+        self.run_day(0, picks(("A.NS", 8, 1)))
+        for n in range(1, last + 1):
+            self.run_day(n, picked, {"A.NS": prices(n)})
+
+    def check_sold(self):
+        sold = paper.trades("sold")[0]
+        self.assertEqual((sold["stopped"], sold["exit_price"], sold["exit_date"]), (1, 100.0, str(self.days[22].date())))
+        self.assertAlmostEqual(sold["received"], 498 * 100 * (1 - 0.002035) - 16)
+        self.assertIn("Sold: A (-0.5%, stopped trading)", paper.message())
+
+    def test_sold_at_the_last_price_after_twenty_sessions_without_one(self):
+        ends = bars(self.days[:3])  # last price at session 2
+        self.hold_until(21, lambda n: ends)
+        self.assertEqual(len(paper.trades("held")), 1)
+        self.run_day(22, picks(), {"A.NS": ends})
+        self.check_sold()
+
+    def test_also_when_yahoo_drops_the_stock(self):
+        self.hold_until(22, lambda n: bars(self.days[:3]) if n < 3 else pd.DataFrame())
+        self.check_sold()
+
+    def test_a_price_in_between_starts_the_count_again(self):
+        gap = bars(self.days[[0, 1, 2, 15]])
+        self.hold_until(30, lambda n: gap[gap.index <= self.days[n].tz_localize("Asia/Kolkata")])
+        self.assertEqual(len(paper.trades("held")), 1)
+
+    def test_it_is_not_bought_again(self):
+        self.hold_until(24, lambda n: bars(self.days[:3]), picks(("A.NS", 8, 1)))
+        self.assertEqual(len(paper.trades("sold")), 1)
+        self.assertEqual(paper.trades("ordered"), [])
+
+
 class TestHook(PaperCase):
     def run_kind(self, kind, error=None):
         with patch.object(paper, "update", side_effect=error) as update, patch("src.track.update"):
