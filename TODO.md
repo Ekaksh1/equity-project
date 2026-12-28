@@ -367,9 +367,15 @@ signal with the backtest before it changes what the Today page shows.
     500: 12.5 minutes, 472 stocks with a figure, 23 with no promoters (HDFC Bank, ITC, L&T...),
     4 blank (2 REITs, and Abbott India and MCX, whose newest NSE filing is from 2018). 12 warn,
     led by Mphasis 100%, Afcons 100%, Cohance 95%, JP Power 73%.
-  - [ ] **P5.6e Backtest the pledge warning** on 2018-2022: do stocks at 25% or more do worse over
-    the next quarter than the average stock? Needs every quarter for the Nifty 500 (about 37
-    filings a stock, 3-4 hours once). Filings before about 2023 count other encumbered shares too.
+  - [x] **P5.6e Backtest the pledge warning**: done 2026-12-28 (`src/pledge_test.py`), a monthly
+    basket of stocks whose newest public filing shows 25% or more pledged. Filings for 499 of
+    500 Nifty 500 stocks (15,007, from 2018; BSE's are never served), read once in about 4 hours.
+    On 2016-2022 (56 months, 13-25 stocks a month) they did not do worse: +0.72% a month ahead of
+    the average stock, t = 1.25, so not a reliable gap either way. Worse in 2018-2019 (-0.6%,
+    -1.5% a month), better in the 2020-2021 rebound. But they swung 30% a year against 24%, and
+    fell 51% at worst against 35%. So the warning stays as a risk flag, not a return signal.
+    1,493 filings were corrected later and NSE serves only the corrected figures; 2023 onwards
+    still unused.
   - India sources: [Joshipura & Joshipura 2020](https://www.businessperspectives.org/images/pdf/applications/publishing/templates/article/assets/13547/IMFI_2020_02_Joshipura.pdf),
     [NSE low-risk paper 2012](https://nsearchives.nseindia.com/research/content/RP_1_Feb2012.pdf),
     [IIMA quality factor](https://www.iima.ac.in/publication/performance-quality-factor-indian-equity-market),

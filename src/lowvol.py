@@ -61,12 +61,18 @@ def calm_baskets(prices: dict[str, pd.DataFrame], volume_floor: float) -> dict[p
 
 
 def basket_trades(prices: dict[str, pd.DataFrame], nifty: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp,
-                  settings: "backtest.Settings", average: Optional["backtest.AverageStock"] = None) -> list[dict[str, Any]]:
-    """One trade per stock per month held, with entry and exit both inside the period."""
+                  settings: "backtest.Settings", average: Optional["backtest.AverageStock"] = None,
+                  baskets: Optional[dict[pd.Timestamp, list[str]]] = None) -> list[dict[str, Any]]:
+    """One trade per stock per month held, with entry and exit both inside the period.
+
+    ``baskets`` (month end -> stocks) replaces the calmest fifth, for other monthly baskets.
+    """
     days = _calendar(prices)
     month_ends = set(_month_ends(days))
     rows = []
-    for ranked, basket in calm_baskets(prices, settings.volume_floor).items():
+    if baskets is None:
+        baskets = calm_baskets(prices, settings.volume_floor)
+    for ranked, basket in baskets.items():
         later = days[days > ranked]
         if later.empty:
             continue

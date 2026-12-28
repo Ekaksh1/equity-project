@@ -104,7 +104,9 @@ def _report(report: dict[str, Any], title: str) -> None:
         _comparison(report["signals"])
         ui.label("t shows how far a gap stands out from month-to-month swings: 2 or more is unlikely to be luck.").classes("ledger-note")
         for signal in report["signals"]:
-            if "basket_swing" in signal["summary"]:
+            if signal.get("note"):
+                ui.label(signal["note"]).classes("ledger-note")
+            elif "basket_swing" in signal["summary"]:
                 ui.label(basket_note(signal)).classes("ledger-note")
         ui.html("<h3 style='margin-top:8px'>Against the average stock, by year</h3>", sanitize=False)
         _years(report["signals"])

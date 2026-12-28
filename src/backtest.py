@@ -1,6 +1,7 @@
 """An honest backtest of price signals on past prices: the breakout, moving close to the
 52-week high, that same move on high volume, and a monthly basket of the calmest stocks
-(``src.lowvol``, which follows its own monthly rules).
+(``src.lowvol``, which follows its own monthly rules), and a monthly basket of stocks whose
+promoters pledged 25% or more (``src.pledge_test``, once its filings are downloaded).
 
 Rules that keep it honest:
 - The app and the backtest share their rules (``pipeline.breakout_flags``, ``high52.near_flags``);
@@ -325,10 +326,13 @@ def run(period: str = "development", settings: Optional[Settings] = None, list_k
     if not stocks:
         raise ConnectionError("Could not download prices for any stock on the list")
     average = AverageStock(stocks, settings.volume_floor)
-    from src import lowvol  # it builds on this module
+    from src import lowvol, pledge_test  # they build on this module
 
     tested = [_test_signal(key, stocks, nifty, average, start, end, settings) for key in SIGNALS]
     tested.append(lowvol.test(stocks, nifty, start, end, settings, average))
+    history = pledge_test.read_history()
+    if history:  # only once its filings are downloaded (python -m src.pledge_test)
+        tested.append(pledge_test.test(stocks, nifty, start, end, settings, average, history))
     late_start = [s for s, h in stocks.items() if h.index.min() > start + pd.Timedelta(days=30)]
 
     log = read_log()

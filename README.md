@@ -102,6 +102,7 @@ equity-project/
 │   ├── data_check.py   # Weekly check that Yahoo still sends the fields the app reads
 │   ├── backtest.py     # Backtest of price signals on past prices
 │   ├── lowvol.py       # Monthly basket of the calmest stocks, for the backtest
+│   ├── pledge_test.py  # Past pledge filings and the pledged basket, for the backtest
 │   ├── distress.py     # Altman Z-Score: a warning for weak balance sheets
 │   ├── pledges.py      # Promoter pledges from NSE shareholding filings: a risk warning
 │   ├── bank_health.py  # A 0-5 health score for banks from their quarterly results on NSE
@@ -180,6 +181,7 @@ The Paper portfolio tab on Performance trades ₹10 lakh of pretend money by fix
 analysis after 26 December 2026. Each new session's analysis orders up to 2 main picks (highest F-Score, then highest
 traded value), bought at the next open with 1/20 of the portfolio each and sold after 60 sessions. Tax, fees and an assumed
 0.1% slippage come off each trade; dividends are left out, for the Nifty 50 too. "Clear all results" does not touch it.
+A stock with no price for 20 sessions is sold at its last one and marked "stopped trading"; a real delisting can lose more.
 
 **Daily WhatsApp message.** The daily run can send the day's result through [CallMeBot](https://www.callmebot.com), a free,
 unofficial service that sees your phone number and the message.
@@ -215,6 +217,15 @@ session it ranks the stocks by how much their daily returns spread over the past
 least 200 days), holds the calmest fifth from the next open to that month's last close, and
 charges the cost both ways every month. The same pass mark applies, and the report also gives
 the basket's swings a year and its worst fall, since smoother returns are its main claim.
+
+And it tests the promoter pledge warning the same way: each month it holds every stock whose
+newest NSE filing public by then shows 25% or more pledged. That needs every past filing, which
+`python -m src.pledge_test` reads once into `data/backtests/pledge_history.json` (about 4 hours
+for the Nifty 500; it carries on where it stopped, and waits and tries again when the connection
+drops). Later, `python -m src.pledge_test --update` adds only new quarters. The row appears once
+that file exists. A filing counts from the day it was first sent, but NSE serves only the
+corrected figures for the few it corrected later, and filings before about 2023 count other
+encumbered shares too.
 
 Limits: the stocks are today's index members (companies that dropped out are missing, which
 flatters the result), and the main pick is not tested, because Yahoo's statements allow only
@@ -311,10 +322,13 @@ average assets, so each check needs three years of balance sheets.
   25% or more of their shares. A price fall can force lenders to sell pledged shares, and Indian
   studies link high pledging to crashes. The figure comes from each NSE stock's latest quarterly
   shareholding filing (`nseindia.in`), read by the run's Pledges step and kept in the database by
-  quarter; clearing results keeps it. A stock is read again 95 days after its last quarter, so
-  most runs read none. Older filings (before about 2023) count other encumbered shares too, and
+  quarter; clearing results keeps it. A stock is read again 95 days after its last quarter; one
+  waiting for its next filing is asked weekly, and up to 25 up-to-date stocks a run are checked
+  for corrections (each about monthly). A filing that cannot be read clearly is left blank, not
+  shown as 0%. Older filings (before about 2023) count other encumbered shares too, and
   say "pledged or otherwise tied up". If NSE cannot be reached, the step keeps the stored
-  figures and the run goes on. It never changes the F-Score or the main pick.
+  figures and the run goes on. It never changes the F-Score or the main pick. On 2016-2022 such
+  stocks did not trail the average stock, but swung more and fell further (see Backtest).
 - **Bank health** gives banks a score of 0-5, since the F-Score does not suit them. One point each for:
   bad loans a smaller share of loans than a year ago; bad loans after provisions of 0.5% of loans or
   less; at least 70% of bad loans provided for; profit of at least 1% of assets a year; and core

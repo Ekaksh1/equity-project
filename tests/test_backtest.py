@@ -123,6 +123,16 @@ class TestRunAndLog(unittest.TestCase):
         self.assertIn("Near 52-week high", text)
         self.assertIn("Low price swings", text)
 
+    def test_pledge_row_only_once_its_filings_are_downloaded(self):
+        from src import pledge_test
+        report = backtest.run("development", prices=self.prices)
+        self.assertNotIn("pledged", [s["key"] for s in report["signals"]])
+        pledge_test._save({"A.NS": [{"quarter": "2017-03-31", "public": "2017-04-20", "promoter": 100,
+                                     "pledged": 40, "kind": "encumbered"}]}, pledge_test.history_file())
+        report = backtest.run("development", prices=self.prices)
+        self.assertEqual(report["signals"][-1]["key"], "pledged")
+        self.assertIn("pledged", report["signals_tried"])
+
     def test_old_reports_and_log_entries(self):
         folder = backtest._folder()
         (folder / "latest_development.json").write_text('{"summary": {"trades": 3}}', encoding="utf-8")
