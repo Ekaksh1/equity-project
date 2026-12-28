@@ -369,8 +369,11 @@ class FundamentalAnalysis:
                 "financials": ticker.financials,
                 "balance_sheet": ticker.balance_sheet,
                 "cash_flow": ticker.cashflow,
+                "quarterly_financials": ticker.quarterly_financials,
             }, f"statements for {symbol}")
-            if any(frame.empty for frame in data.values()):
+            if not isinstance(data["quarterly_financials"], pd.DataFrame):
+                data["quarterly_financials"] = pd.DataFrame()
+            if any(data[k].empty for k in ("financials", "balance_sheet", "cash_flow")):
                 raise ValueError(f"Incomplete financial data for {symbol}")
             try:
                 cache_file.parent.mkdir(parents=True, exist_ok=True)
@@ -479,6 +482,37 @@ class FundamentalAnalysis:
         return (None, None) if row is None else tuple(float(df.loc[row, col]) for col in columns)
 
     @staticmethod
+    def _fill_revenue(fin: pd.DataFrame, quarterly: Optional[pd.DataFrame], column: Any) -> pd.DataFrame:
+        """Fill a blank yearly revenue with the year's four quarters, when Yahoo has all four.
+
+        Yahoo sometimes leaves the latest year's revenue empty (NESTLEIND.NS for 2026)
+        while its quarterly table has the figures. Only quarters ending inside that
+        year are added, and only when there are exactly four with values.
+        """
+        if quarterly is None or quarterly.empty or column is None:
+            return fin
+        try:
+            end = pd.to_datetime(column)
+            ends = {col: pd.to_datetime(col) for col in quarterly.columns}
+        except Exception:
+            return fin
+        in_year = [col for col, when in ends.items() if 0 <= (end - when).days < 360]
+        for name in REVENUE_ROWS:
+            if name not in fin.index or not pd.isna(fin.loc[name, column]):
+                continue
+            source = next((r for r in (name, *REVENUE_ROWS) if r in quarterly.index), None)
+            if source is None or len(in_year) != 4:
+                return fin
+            values = quarterly.loc[source, in_year]
+            if values.isna().any():
+                return fin
+            fin = fin.copy()
+            fin.loc[name, column] = float(values.sum())
+            logger.info(f"Yearly revenue for {end:%Y-%m} taken from four quarters ({name})")
+            return fin
+        return fin
+
+    @staticmethod
     def _one_year(df: pd.DataFrame, name: str, column: Any) -> Optional[float]:
         if column is None or name not in df.index or pd.isna(df.loc[name, column]):
             return None
@@ -499,6 +533,7 @@ class FundamentalAnalysis:
             return dict.fromkeys(SIGNALS)
 
         fin_cols = [fin.columns[0], fin.columns[1] if fin.columns.size > 1 else None]
+        fin = self._fill_revenue(fin, self.financial_data.get("quarterly_financials"), fin_cols[0])
         bs_cols = [None if col is None else self._match_period_column(bs, col, i) for i, col in enumerate(fin_cols)]
         cf_col = self._match_period_column(cf, fin_cols[0], 0)
 

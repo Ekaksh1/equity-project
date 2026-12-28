@@ -113,7 +113,8 @@ class TestStatementCache(Quiet):
             first = FundamentalAnalysis._fetch_financial_data("TCS.NS")
             again = FundamentalAnalysis._fetch_financial_data("TCS.NS")
         self.assertEqual(yahoo.call_count, 1)
-        self.assertEqual(list(again), ["financials", "balance_sheet", "cash_flow"])
+        self.assertEqual(list(again), ["financials", "balance_sheet", "cash_flow", "quarterly_financials"])
+        self.assertTrue(again["quarterly_financials"].empty)  # the fake has no quarterly table
         self.assertTrue(first["financials"].equals(again["financials"]))
 
         cache = self.folder / "statements_cache" / "TCS.NS.pkl"

@@ -126,5 +126,81 @@ class TestModels(unittest.TestCase):
         self.assertEqual(analysis.standard_score, 9)
 
 
+
+Y0, Y1, Y2 = pd.Timestamp("2026-03-31"), pd.Timestamp("2025-03-31"), pd.Timestamp("2024-03-31")
+
+
+def _statements(quarters=None):
+    """Two good years, except Yahoo left this year's revenue blank (as for NESTLEIND.NS)."""
+    data = {
+        "financials": pd.DataFrame(
+            {Y0: [120.0, float("nan"), 600.0], Y1: [80.0, 900.0, 600.0]},
+            index=["Net Income", "Operating Revenue", "Cost Of Revenue"],
+        ),
+        "balance_sheet": pd.DataFrame(
+            {
+                Y0: [1000.0, 100.0, 300.0, 100.0, 1000.0],
+                Y1: [1000.0, 200.0, 200.0, 100.0, 1000.0],
+                Y2: [1000.0, None, None, None, None],
+            },
+            index=["Total Assets", "Long Term Debt", "Current Assets", "Current Liabilities", "Ordinary Shares Number"],
+        ),
+        "cash_flow": pd.DataFrame({Y0: [150.0], Y1: [90.0]}, index=["Operating Cash Flow"]),
+        "info": {},
+    }
+    if quarters is not None:
+        data["quarterly_financials"] = pd.DataFrame(
+            {pd.Timestamp(day): [value] for day, value in quarters}, index=["Operating Revenue"]
+        )
+    return data
+
+
+FOUR_QUARTERS = [("2026-03-31", 260.0), ("2025-12-31", 250.0), ("2025-09-30", 250.0), ("2025-06-30", 240.0)]
+
+
+class TestQuarterlyRevenue(unittest.TestCase):
+    def _signals(self, quarters=None):
+        return FundamentalAnalysis(symbol="NESTLEIND.NS", financial_data=_statements(quarters))._calc_signals()
+
+    def test_blank_yearly_revenue_leaves_efficiency_unknown(self):
+        signals = self._signals()
+        self.assertIsNone(signals["Higher gross margin"])
+        self.assertIsNone(signals["Higher asset turnover"])
+
+    def test_four_quarters_fill_blank_yearly_revenue(self):
+        # 260+250+250+240 = 1000 against 900 last year: margin and turnover both rise.
+        signals = self._signals(FOUR_QUARTERS)
+        self.assertIs(signals["Higher gross margin"], True)
+        self.assertIs(signals["Higher asset turnover"], True)
+
+    def test_fewer_than_four_quarters_in_the_year_are_not_used(self):
+        self.assertIsNone(self._signals(FOUR_QUARTERS[:3])["Higher gross margin"])
+
+    def test_quarters_from_another_year_are_not_used(self):
+        late = [("2026-06-30", 270.0)] + FOUR_QUARTERS[:3]
+        self.assertIsNone(self._signals(late)["Higher gross margin"])
+
+    def test_a_blank_quarter_is_not_used(self):
+        gap = FOUR_QUARTERS[:3] + [("2025-06-30", float("nan"))]
+        self.assertIsNone(self._signals(gap)["Higher gross margin"])
+
+    def test_known_yearly_revenue_is_kept(self):
+        data = _statements([(d, 1.0) for d, _ in FOUR_QUARTERS])
+        data["financials"].loc["Operating Revenue", Y0] = 1000.0
+        signals = FundamentalAnalysis(symbol="X.NS", financial_data=data)._calc_signals()
+        self.assertIs(signals["Higher gross margin"], True)
+
+    def test_fetch_saves_quarterly_statements_and_empty_quarters_are_fine(self):
+        frame = pd.DataFrame({Y0: [1.0]}, index=["Net Income"])
+        with patch("src.models.yf.Ticker") as mock_yf, patch("src.models.pd.to_pickle"), \
+                patch("src.models.FILE_DIR") as folder:
+            folder.__truediv__.return_value.__truediv__.return_value.exists.return_value = False
+            t = mock_yf.return_value
+            t.financials = t.balance_sheet = t.cashflow = frame
+            t.quarterly_financials = pd.DataFrame()
+            data = FundamentalAnalysis._fetch_financial_data("NESTLEIND.NS")
+        self.assertIn("quarterly_financials", data)
+
+
 if __name__ == "__main__":
     unittest.main()
