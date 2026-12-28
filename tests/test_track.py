@@ -171,5 +171,16 @@ class TestSummary(unittest.TestCase):
         self.assertEqual(twenty["count"], 0)
 
 
+class TestSignalRows(unittest.TestCase):
+    def test_a_waiting_signal_beside_a_bought_one(self):
+        from src import track_page
+
+        shared = {"name": "", "kind": "Main pick", "first_seen_at": "2026-12-28T16:15:08",
+                  **{f"{k}_{n}": None for k in ("ret", "nifty") for n in track.HORIZONS}}
+        table = pd.DataFrame([{"symbol": "A.NS", "signal_date": "2026-12-25", "entry_date": "2026-12-28", "entry_price": 100.0, **shared},
+                              {"symbol": "B.NS", "signal_date": "2026-12-28", "entry_date": None, "entry_price": None, **shared}])
+        self.assertEqual([r["entry"] for r in track_page.signal_rows(table)], ["28 Dec 26 at 100.00", "Next open"])
+
+
 if __name__ == "__main__":
     unittest.main()

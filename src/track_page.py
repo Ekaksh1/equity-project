@@ -41,7 +41,7 @@ def signal_rows(table: pd.DataFrame) -> list[dict[str, Any]]:
             "signal": KIND_NAMES.get(row["kind"], row["kind"]),
             "day": _day(row["signal_date"]),
             "first_seen": pd.Timestamp(row["first_seen_at"]).strftime("%d %b %y, %H:%M"),
-            "entry": f"{_day(row['entry_date'])} at {row['entry_price']:,.2f}" if row.get("entry_date") else "Next open",
+            "entry": f"{_day(row['entry_date'])} at {row['entry_price']:,.2f}" if pd.notna(row["entry_date"]) else "Next open",
             **{f"r{n}": _cell(row, n) for n in track.HORIZONS},
         })
     return rows
