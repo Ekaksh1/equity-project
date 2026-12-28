@@ -37,3 +37,19 @@ At spotting falls it is still no better than jumpiness alone (AUC 0.663 against 
 
 The past is now used up: any later change to the model has no unseen years left to be judged on. The stocks are still today's index
 members, which flatters it by an unknown amount. Only a live record, picking before the result is known, can settle that.
+
+# Can a model make money holding stocks for 1, 3 or 5 days?
+
+Not on this evidence. `python research/ml_short.py <price cache> <1, 3 or 5>`, run on 28 December 2026. The marks are at the top of that file
+and were written before the first run, but not committed before it. Learned on 2016-2020, tested on 2021-2022: the 10 best stocks each evening,
+bought at the next open, sold at the close 1, 3 or 5 sessions later. Costs are 0.42% for a buy and a sell.
+
+| Held | Ahead of the average stock before costs | After costs | 2021 | 2022 | Rs 100 became (average stock) | Result |
+|---|---|---|---|---|---|---|
+| 1 day | +0.345% (t 4.06) | -0.078% (t -0.89) | +0.124% | -0.282% | 75 (92) | Fail |
+| 3 days | +0.576% (t 2.57) | +0.152% (t 0.65) | +0.585% | -0.289% | 150 (126) | Fail |
+| 5 days | +1.028% (t 2.67) | +0.601% (t 1.54) | +1.421% | -0.239% | 223 (137) | Fail |
+
+The model does find something, but costs take most or all of it. What is left came from 2021. For 5 days, without its 5 best stocks it was
++0.264% (t 0.96), and it was ahead in 12 of 24 months. The average stock pays no costs here, which is slightly generous to it.
+None passed, so 2023 onwards was not used for this. Same-day trading was not tested: it needs live prices.
