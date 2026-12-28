@@ -397,6 +397,11 @@ signal with the backtest before it changes what the Today page shows.
 - [x] **P5.7 Paper portfolio and daily WhatsApp message (M)** `[code]`
   - ₹10 lakh of pretend money trades the main picks by fixed rules, with costs, on its own Performance tab.
     Judge it after 6 to 12 months; the first sales come 60 sessions after the first buys.
+- [x] **P5.8 Second paper portfolio: uptrend and 20% limit (S)** `[code]`
+  - Same main picks, its own money. Buys only in an uptrend and sells 20% down, to compare with P5.7 live.
+  - Past prices, 2016-2022, moves close to the 52-week high held 60 sessions: waiting for an uptrend cost 0.44% a pick (t -1.48).
+    Limits of 8, 10, 15 and 20% cost 2.76, 2.20, 1.12 and 0.65% a purchase, but cut the average of the
+    worst 5% from -33% to -10, -12, -17 and -21%.
 
 ## Not now
 

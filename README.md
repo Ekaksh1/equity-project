@@ -183,6 +183,15 @@ traded value), bought at the next open with 1/20 of the portfolio each and sold 
 0.1% slippage come off each trade; dividends are left out, for the Nifty 50 too. "Clear all results" does not touch it.
 A stock with no price for 20 sessions is sold at its last one and marked "stopped trading"; a real delisting can lose more.
 
+A second portfolio, "Waits for an uptrend", starts with its own ₹10 lakh and follows the same rules with two changes:
+
+- It buys only main picks that are rising: the 20-day average price is above the 50-day one, and the price is above its
+  50-day and 200-day averages. A pick that is not rising is looked at again each day while it stays a main pick.
+- It sells a stock that falls 20% below what it paid, at that price or at the open if that is lower. After an overnight fall of
+  30% or more it waits 5 sessions, in case it is a split that Yahoo has not listed yet.
+
+On 2016-2022 prices neither change raised the average return. The 20% limit made the worst losses smaller.
+
 **Daily WhatsApp message.** The daily run can send the day's result through [CallMeBot](https://www.callmebot.com), a free,
 unofficial service that sees your phone number and the message.
 

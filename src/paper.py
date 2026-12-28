@@ -1,4 +1,7 @@
-"""Paper portfolio: pretend money that trades the main picks by fixed rules.
+"""Paper portfolios: pretend money that trades the main picks by fixed rules.
+
+Two run side by side, each with its own money and tables. OPENING buys whatever ranks best.
+UPTREND buys only picks that are rising, and sells one that falls 20% below what it paid.
 
 Each new trading session's full analysis orders up to BUYS_A_DAY main picks not already
 held, best first. An order is filled at the first open after it was made, and sold at the
@@ -10,6 +13,7 @@ change its schema version. Clearing the results leaves them alone.
 """
 
 import math
+from dataclasses import dataclass
 from datetime import date
 from typing import Any, Optional
 
@@ -36,14 +40,30 @@ BUY_COST = TAX + FEES + STAMP_DUTY + SLIPPAGE
 SELL_COST = TAX + FEES + SLIPPAGE
 SALE_CHARGE = 16.0  # the depository's flat charge for each sale
 
+GAP = 0.30  # an overnight fall this big may be a split Yahoo has not listed yet
+GAP_WAIT = 5  # sessions to wait for that split before believing the fall
+
+
+@dataclass(frozen=True)
+class Rules:
+    tables: str  # what its table names start with
+    title: str
+    uptrend_only: bool = False
+    stop: Optional[float] = None  # sell once this far below the entry price
+
+
+OPENING = Rules("paper", "Buys at the next open")
+UPTREND = Rules("paper_uptrend", "Waits for an uptrend", uptrend_only=True, stop=0.20)
+PORTFOLIOS = (OPENING, UPTREND)
+
 _TABLES = """
-CREATE TABLE IF NOT EXISTS paper_account (
+CREATE TABLE IF NOT EXISTS {t}_account (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     started_on TEXT NOT NULL,    -- the session whose picks were ordered first
     start_cash REAL NOT NULL,
     cash REAL NOT NULL
 );
-CREATE TABLE IF NOT EXISTS paper_trades (
+CREATE TABLE IF NOT EXISTS {t}_trades (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     symbol TEXT NOT NULL,
     name TEXT,
@@ -60,9 +80,9 @@ CREATE TABLE IF NOT EXISTS paper_trades (
     last_price REAL,
     last_day TEXT,               -- the session of last_price
     stopped INTEGER NOT NULL DEFAULT 0,  -- sold because it had stopped trading
-    sell_next INTEGER NOT NULL DEFAULT 0
+    sell_next INTEGER NOT NULL DEFAULT 0{cut}
 );
-CREATE TABLE IF NOT EXISTS paper_days (
+CREATE TABLE IF NOT EXISTS {t}_days (
     day TEXT PRIMARY KEY,
     value REAL NOT NULL,
     cash REAL NOT NULL,
@@ -75,25 +95,26 @@ def _connection(db_path: Any = None):
     return database.get_connection(db_path)
 
 
-def _rows(query: str, *args: Any) -> list[dict[str, Any]]:
+def _rows(rules: Rules, query: str, *args: Any) -> list[dict[str, Any]]:
+    cut = ",\n    cut INTEGER NOT NULL DEFAULT 0  -- sold because it fell to the limit" if rules.stop else ""
     with _connection() as conn:
-        conn.executescript(_TABLES)
-        return [dict(row) for row in conn.execute(query, args).fetchall()]
+        conn.executescript(_TABLES.format(t=rules.tables, cut=cut))
+        return [dict(row) for row in conn.execute(query.format(t=rules.tables), args).fetchall()]
 
 
-def account() -> Optional[dict[str, Any]]:
+def account(rules: Rules = OPENING) -> Optional[dict[str, Any]]:
     """The start and the cash left; None until the first full analysis."""
-    rows = _rows("SELECT * FROM paper_account")
+    rows = _rows(rules, "SELECT * FROM {t}_account")
     return rows[0] if rows else None
 
 
-def trades(status: str) -> list[dict[str, Any]]:
+def trades(status: str, rules: Rules = OPENING) -> list[dict[str, Any]]:
     """Trades that are ordered, held, sold or cancelled, oldest first."""
-    return _rows("SELECT * FROM paper_trades WHERE status = ? ORDER BY id", status)
+    return _rows(rules, "SELECT * FROM {t}_trades WHERE status = ? ORDER BY id", status)
 
 
-def days() -> list[dict[str, Any]]:
-    return _rows("SELECT * FROM paper_days ORDER BY day")
+def days(rules: Rules = OPENING) -> list[dict[str, Any]]:
+    return _rows(rules, "SELECT * FROM {t}_days ORDER BY day")
 
 
 def net_return(trade: dict[str, Any]) -> float:
@@ -126,6 +147,15 @@ def _prices(symbol: str) -> pd.DataFrame:
     except Exception as e:
         logger.warning(f"Paper portfolio: no prices for {symbol}: {e}")
         return pd.DataFrame()
+
+
+def in_uptrend(prices: pd.DataFrame) -> bool:
+    """The 20-day average is above the 50-day one, and the price is above its 50 and 200-day averages."""
+    closes = prices["Close"]
+    if len(closes) < 200:
+        return False
+    fast, middle, slow = (closes.iloc[-n:].mean() for n in (20, 50, 200))
+    return bool(fast > middle and closes.iloc[-1] > max(middle, slow))
 
 
 def _iso(day: Any) -> str:
@@ -164,6 +194,24 @@ def _sell_if_due(trade: dict[str, Any], prices: pd.DataFrame) -> float:
     price = float(held["Open"].iloc[HOLD_SESSIONS])
     received = max(trade["shares"] * price * (1 - SELL_COST) - SALE_CHARGE, 0.0)
     trade.update(status="sold", exit_date=_iso(held.index[HOLD_SESSIONS]), exit_price=price, received=received, last_price=price)
+    return received
+
+
+def _sell_if_fallen(trade: dict[str, Any], prices: pd.DataFrame, after: str, stop: Optional[float]) -> float:
+    """Sell at the limit, or at the open if that is lower, on the first session past ``after`` to reach it."""
+    if stop is None:
+        return 0.0
+    held = prices[prices.index >= pd.Timestamp(trade["entry_date"])].iloc[:HOLD_SESSIONS]
+    limit = trade["entry_price"] * (1 - stop)
+    gaps = (held["Open"] / held["Close"].shift(1) - 1 <= -GAP) & ~(held["Stock Splits"] > 0)
+    doubtful = gaps.astype(float).rolling(GAP_WAIT, min_periods=1).max() > 0
+    fallen = held[(held.index > pd.Timestamp(after)) & (held["Low"] > 0) & (held["Low"] <= limit) & ~doubtful]
+    if fallen.empty:
+        return 0.0
+    price = min(float(fallen["Open"].iloc[0]), limit)
+    received = max(trade["shares"] * price * (1 - SELL_COST) - SALE_CHARGE, 0.0)
+    trade.update(status="sold", exit_date=_iso(fallen.index[0]), exit_price=price, received=received, last_price=price,
+                 cut=1, sell_next=0)
     return received
 
 
@@ -211,13 +259,13 @@ def _candidates(stocks: pd.DataFrame, taken: set[str]) -> pd.DataFrame:
     return chosen.sort_values([F_SCORE_COLUMN, "avg_traded_value", "symbol"], ascending=[False, False, True])
 
 
-def _save(conn: Any, trade: dict[str, Any]) -> None:
+def _save(conn: Any, rules: Rules, trade: dict[str, Any]) -> None:
     columns = [c for c in trade if c != "id"]
     if "id" in trade:
-        conn.execute(f"UPDATE paper_trades SET {', '.join(f'{c} = ?' for c in columns)} WHERE id = ?",
+        conn.execute(f"UPDATE {rules.tables}_trades SET {', '.join(f'{c} = ?' for c in columns)} WHERE id = ?",
                      [*(trade[c] for c in columns), trade["id"]])
     else:
-        conn.execute(f"INSERT INTO paper_trades ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+        conn.execute(f"INSERT INTO {rules.tables}_trades ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
                      [trade[c] for c in columns])
 
 
@@ -230,21 +278,21 @@ def has_picks() -> bool:
     return _any_pick(_load_stocks())
 
 
-def update(known_at: str) -> bool:
+def update(known_at: str, rules: Rules = OPENING) -> bool:
     """Fill, sell, value and order after a full analysis. Returns whether a new session was added.
 
     Everything is worked out first and saved in one go, so a problem part-way changes nothing.
     """
-    known = account()
+    known = account(rules)
     stocks = _load_stocks()
     if known is None and not _any_pick(stocks):
         return False
     nifty = track._benchmark_prices()
     nifty = nifty if nifty.empty else track._days(nifty).dropna(subset=["Close"])
 
-    held, ordered = trades("held"), trades("ordered")
+    held, ordered = trades("held", rules), trades("ordered", rules)
     prices = {t["symbol"]: _prices(t["symbol"]) for t in held + ordered}
-    stopped = [t for t in trades("sold") if t["stopped"]]  # old results may still pick them
+    stopped = [t for t in trades("sold", rules) if t["stopped"]]  # old results may still pick them
     ranked = _candidates(stocks, {t["symbol"] for t in held + ordered + stopped})
     # The best picks too, so one symbol or an index day Yahoo skipped does not hide a session.
     for symbol in list(ranked["symbol"].head(BUYS_A_DAY)) if not ranked.empty else []:
@@ -254,21 +302,28 @@ def update(known_at: str) -> bool:
         raise RuntimeError("no prices for the paper portfolio")
     today = max(ends)
     session = _iso(today)
-    past = days()
+    past = days(rules)
     if past and session <= past[-1]["day"]:
         return False  # this session is done
 
     cash = known["cash"] if known else START_CASH
+    fallen = 0.0  # from sales during the session, too late to pay for that morning's purchases
     for trade in held:
         table = prices[trade["symbol"]]
         if not table.empty:  # else it keeps its last known price
             _split(trade, table)
+            seen = trade["last_day"]
             trade.update(last_price=float(table["Close"].iloc[-1]), last_day=_iso(table.index[-1]))
-            cash += _sell_if_due(trade, table)
+            fallen += _sell_if_fallen(trade, table, seen, rules.stop)
+            if trade["status"] == "held":
+                cash += _sell_if_due(trade, table)
         if trade["status"] == "held" and not nifty.empty:
             cash += _sell_if_stopped(trade, nifty.index, session)
     for order in ordered:
         cash -= _fill(order, prices[order["symbol"]], cash, today)
+        if order["status"] == "held":
+            fallen += _sell_if_fallen(order, prices[order["symbol"]], order["session"], rules.stop)
+    cash += fallen
 
     holding = [t for t in held + ordered if t["status"] == "held"]
     waiting = [t for t in ordered if t["status"] == "ordered"]
@@ -282,19 +337,21 @@ def update(known_at: str) -> bool:
         table = prices[row["symbol"]] if row["symbol"] in prices else _prices(row["symbol"])
         if table.empty or float(table["Close"].iloc[-1]) * (1 + BUY_COST) > budget:
             continue  # no price, or one share costs more than a slot
+        if rules.uptrend_only and not in_uptrend(table):
+            continue  # looked at again each day while it stays a main pick
         new.append({"symbol": row["symbol"], "name": row.get("name") or None, "status": "ordered",
                     "ordered_at": known_at, "session": session, "budget": budget})
 
     closes = nifty["Close"] if not nifty.empty else pd.Series(dtype=float)
     with _connection() as conn:
         if known is None:
-            conn.execute("INSERT INTO paper_account VALUES (1, ?, ?, ?)", (session, START_CASH, cash))
-        conn.execute("UPDATE paper_account SET cash = ?", (cash,))
+            conn.execute(f"INSERT INTO {rules.tables}_account VALUES (1, ?, ?, ?)", (session, START_CASH, cash))
+        conn.execute(f"UPDATE {rules.tables}_account SET cash = ?", (cash,))
         for trade in held + ordered + new:
-            _save(conn, trade)
-        conn.execute("INSERT INTO paper_days VALUES (?, ?, ?, ?)",
+            _save(conn, rules, trade)
+        conn.execute(f"INSERT INTO {rules.tables}_days VALUES (?, ?, ?, ?)",
                      (session, value, cash, float(closes.iloc[-1]) if len(closes) else None))
-    logger.info(f"Paper portfolio: {rupees(value)} on {session}, {len(holding)} held, {len(new)} ordered")
+    logger.info(f"Paper portfolio ({rules.title.lower()}): {rupees(value)} on {session}, {len(holding)} held, {len(new)} ordered")
     return True
 
 
@@ -331,26 +388,52 @@ def _short(trade: dict[str, Any]) -> str:
     return trade["symbol"].removesuffix(".NS")
 
 
+def ending(trade: dict[str, Any]) -> str:
+    """Why a sold trade closed early, if it did."""
+    return ", stopped trading" if trade["stopped"] else ", fell to the limit" if trade.get("cut") else ""
+
+
+def _moves(rules: Rules, history: list[dict[str, Any]]) -> str:
+    today, since = history[-1]["day"], history[-2]["day"] if len(history) > 1 else ""
+    sold = trades("sold", rules)
+    bought = [_short(t) for t in trades("held", rules) + sold if since < t["entry_date"] <= today]
+    sales = [f"{_short(t)} ({percent(net_return(t))}{ending(t)})" for t in sold if since < t["exit_date"] <= today]
+    return f"Bought: {', '.join(bought) or 'none'}. Sold: {', '.join(sales) or 'none'}"
+
+
+def _buying(rules: Rules) -> str:
+    return f"Buying next session: {', '.join(_short(t) for t in trades('ordered', rules)) or 'none'}"
+
+
+def _uptrend_lines(day: str) -> list[str]:
+    """The second portfolio in two lines; none before it starts."""
+    history, start = days(UPTREND), account(UPTREND)
+    if not history or start is None:
+        return []
+    if history[-1]["day"] < day:
+        return ["Uptrend portfolio: not updated today"]
+    value = history[-1]["value"]
+    return [f"Uptrend portfolio: {rupees(value)} ({percent(value / start['start_cash'] - 1)}). {_moves(UPTREND, history)}",
+            f"{_buying(UPTREND)}. Holding {len(trades('held', UPTREND))} of {SLOTS}"]
+
+
 def message() -> Optional[str]:
     """The latest day in a few lines; None before the portfolio starts."""
     history, start = days(), account()
     if not history or start is None:
         return None
     today = history[-1]
-    since = history[-2]["day"] if len(history) > 1 else ""
-    held, sold = trades("held"), trades("sold")
-    bought = [_short(t) for t in held + sold if since < t["entry_date"] <= today["day"]]
-    sales = [f"{_short(t)} ({percent(net_return(t))}{', stopped trading' if t['stopped'] else ''})" for t in sold if since < t["exit_date"] <= today["day"]]
+    held = trades("held")
     nifty = nifty_return(history)
     lines = [
         f"Paper portfolio, {date.fromisoformat(today['day']):%d %b}: {rupees(today['value'])} "
         f"({percent(today['value'] / start['start_cash'] - 1)})",
         f"Nifty 50 since start: {percent(nifty) if nifty is not None else 'not known'}",
-        f"Bought: {', '.join(bought) or 'none'}. Sold: {', '.join(sales) or 'none'}",
-        f"Buying next session: {', '.join(_short(t) for t in trades('ordered')) or 'none'}",
+        _moves(OPENING, history),
+        _buying(OPENING),
     ]
     selling = [_short(t) for t in held if t["sell_next"]]
     if selling:
         lines.append(f"Selling next session: {', '.join(selling)}")
     lines.append(f"Holding {len(held)} of {SLOTS}")
-    return "\n".join(lines)
+    return "\n".join(lines + _uptrend_lines(today["day"]))

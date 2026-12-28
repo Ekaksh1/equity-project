@@ -98,12 +98,14 @@ def recorded_run(kind: str, source: str, symbols_file: Optional[Path] = None) ->
 
 def _trade_on_paper() -> None:
     """Orders count from now, when the picks are known, not from when the run started."""
-    try:
-        from src import paper  # imported here for the same reason as track
+    from src import paper  # imported here for the same reason as track
 
-        paper.update(datetime.now().isoformat(timespec="seconds"))
-    except Exception as e:
-        logger.error(f"Could not update the paper portfolio: {e}")
+    known_at = datetime.now().isoformat(timespec="seconds")
+    for rules in paper.PORTFOLIOS:
+        try:
+            paper.update(known_at, rules)
+        except Exception as e:
+            logger.error(f"Could not update the paper portfolio ({rules.title.lower()}): {e}")
 
 
 def _finish(run_id: Optional[int], status: str, outcome: dict[str, Any], error: str = "", with_results: bool = True) -> None:

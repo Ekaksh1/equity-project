@@ -12,10 +12,10 @@ from src.config import F_SCORE_COLUMN
 from tests.helpers import use_temp_store
 
 
-def bars(days, price=100.0, splits=None) -> pd.DataFrame:
+def bars(days, price=100.0, splits=None, low=None) -> pd.DataFrame:
     index = pd.DatetimeIndex(days).tz_localize("Asia/Kolkata")
     values = price if isinstance(price, list) else [price] * len(days)
-    return pd.DataFrame({"Open": values, "Close": values, "Stock Splits": [(splits or {}).get(i, 0.0) for i in range(len(days))]},
+    return pd.DataFrame({"Open": values, "Low": low or values, "Close": values, "Stock Splits": [(splits or {}).get(i, 0.0) for i in range(len(days))]},
                         index=index)
 
 
@@ -202,6 +202,130 @@ class TestStoppedTrading(PaperCase):
         self.assertEqual(paper.trades("ordered"), [])
 
 
+class TestUptrend(PaperCase):
+    """The second portfolio: buys only in an uptrend, and sells 20% down."""
+
+    def run_trend(self, n, stocks, prices=None, rising=True):
+        seen = self.days[:n + 1]
+        table = {k: v.iloc[:n + 1] for k, v in (prices or {}).items()}
+        with patch.object(paper, "_load_stocks", return_value=stocks), \
+                patch.object(paper, "in_uptrend", side_effect=rising if callable(rising) else lambda p: rising), \
+                patch.object(paper.track, "_stock_prices", side_effect=lambda s: table.get(s, bars(seen))), \
+                patch.object(paper.track, "_benchmark_prices", return_value=bars(seen, 1000.0)):
+            return paper.update(f"{self.days[n].date()}T16:20:00+05:30", paper.UPTREND)
+
+    def buy(self, price):
+        self.run_trend(0, picks(("A.NS", 8, 1)), {"A.NS": price})
+
+    def sold(self):
+        return paper.trades("sold", paper.UPTREND)
+
+    def test_what_counts_as_an_uptrend(self):
+        days = pd.bdate_range("2026-01-01", periods=260)
+        up = [100.0 + i for i in range(260)]
+        self.assertTrue(paper.in_uptrend(bars(days, up)))
+        self.assertFalse(paper.in_uptrend(bars(days, up[::-1])))
+        self.assertFalse(paper.in_uptrend(bars(days, up[:-1] + [320.0])))  # fell below its 50-day average
+        self.assertFalse(paper.in_uptrend(bars(days[:199], up[:199])))  # too little history to tell
+
+    def test_passes_over_a_pick_that_is_not_rising_until_it_is(self):
+        stocks = picks(("BEST.NS", 9, 1), ("NEXT.NS", 8, 1))
+        price = {"BEST.NS": bars(self.days, [90.0] * 2 + [110.0] * 78)}
+        above_100 = lambda p: p["Close"].iloc[-1] >= 100  # noqa: E731
+        self.run_trend(0, stocks, price, above_100)
+        self.assertEqual([t["symbol"] for t in paper.trades("ordered", paper.UPTREND)], ["NEXT.NS"])
+        self.run_trend(2, stocks, price, above_100)
+        self.assertEqual([t["symbol"] for t in paper.trades("ordered", paper.UPTREND)], ["BEST.NS"])
+
+    def test_the_two_portfolios_keep_separate_money(self):
+        self.run_day(0, picks(("A.NS", 8, 1)))
+        self.assertIsNone(paper.account(paper.UPTREND))
+        self.run_trend(0, picks(("B.NS", 8, 1)))
+        self.run_trend(1, picks())
+        self.assertEqual([t["symbol"] for t in paper.trades("ordered")], ["A.NS"])
+        self.assertEqual([t["symbol"] for t in paper.trades("held", paper.UPTREND)], ["B.NS"])
+        self.assertEqual(paper.account()["cash"], 1_000_000)
+
+    def test_sells_at_the_limit_when_the_day_dips_to_it(self):
+        price = bars(self.days, low=[100.0, 100.0, 100.0, 79.0] + [100.0] * 76)
+        self.buy(price)
+        for n in (1, 2):
+            self.run_trend(n, picks(), {"A.NS": price})
+        self.assertEqual(self.sold(), [])
+        self.run_trend(3, picks(), {"A.NS": price})
+        sold = self.sold()[0]
+        self.assertEqual((sold["exit_price"], sold["exit_date"], sold["cut"]), (80.0, str(self.days[3].date()), 1))
+        self.assertAlmostEqual(paper.account(paper.UPTREND)["cash"],
+                               1_000_000 - 498 * 100 * 1.002185 + 498 * 80 * (1 - 0.002035) - 16, places=2)
+
+    def test_sells_at_the_open_when_it_opens_below_the_limit(self):
+        price = bars(self.days, [100.0] * 2 + [75.0] * 78)
+        self.buy(price)
+        for n in (1, 2):
+            self.run_trend(n, picks(), {"A.NS": price})
+        self.assertEqual(self.sold()[0]["exit_price"], 75.0)
+
+    def test_a_fall_on_the_day_it_is_bought_counts(self):
+        price = bars(self.days, low=[100.0, 70.0] + [100.0] * 78)
+        self.buy(price)
+        self.run_trend(1, picks(), {"A.NS": price})
+        self.assertEqual(self.sold()[0]["exit_price"], 80.0)
+
+    def test_a_fall_on_a_missed_day_is_found_later(self):
+        price = bars(self.days, low=[100.0] * 3 + [70.0] + [100.0] * 76)
+        self.buy(price)
+        self.run_trend(1, picks(), {"A.NS": price})
+        self.run_trend(5, picks(), {"A.NS": price})
+        self.assertEqual(self.sold()[0]["exit_date"], str(self.days[3].date()))
+
+    def test_a_split_is_not_a_fall(self):
+        self.buy(bars(self.days))
+        self.run_trend(1, picks())
+        self.run_trend(2, picks(), {"A.NS": bars(self.days, 50.0, splits={2: 2.0})})
+        self.assertEqual(self.sold(), [])
+
+    def test_a_split_yahoo_lists_late_is_not_a_fall(self):
+        self.buy(bars(self.days))
+        self.run_trend(1, picks())
+        unlisted = bars(self.days, [100.0] * 2 + [50.0] * 78)
+        for n in (2, 3, 4):
+            self.run_trend(n, picks(), {"A.NS": unlisted})
+        self.assertEqual(self.sold(), [])
+        self.run_trend(5, picks(), {"A.NS": bars(self.days, 50.0, splits={2: 2.0})})
+        self.run_trend(12, picks(), {"A.NS": bars(self.days, 50.0, splits={2: 2.0})})
+        self.assertEqual(self.sold(), [])
+
+    def test_a_real_collapse_is_sold_once_no_split_turns_up(self):
+        price = bars(self.days, [100.0] * 2 + [50.0] * 78)
+        self.buy(price)
+        for n in range(1, 9):
+            self.run_trend(n, picks(), {"A.NS": price})
+        self.assertEqual(self.sold()[0]["exit_price"], 50.0)
+
+    def test_still_sells_after_sixty_sessions(self):
+        price = bars(self.days, low=[100.0] * 61 + [70.0] * 19)  # the later fall comes after the sale at the open
+        self.buy(price)
+        self.run_trend(1, picks(), {"A.NS": price})
+        self.run_trend(61, picks(), {"A.NS": price})
+        self.assertEqual((self.sold()[0]["exit_price"], self.sold()[0]["cut"]), (100.0, 0))
+
+    def test_the_first_portfolio_has_no_limit(self):
+        price = bars(self.days, [100.0] * 2 + [75.0] * 78)
+        self.run_day(0, picks(("A.NS", 8, 1)), {"A.NS": price})
+        for n in (1, 2):
+            self.run_day(n, picks(), {"A.NS": price})
+        self.assertEqual(len(paper.trades("held")), 1)
+
+    def test_the_message_covers_both(self):
+        self.run_day(0, picks(("A.NS", 8, 1)))
+        self.assertNotIn("Uptrend", paper.message())
+        self.run_trend(0, picks(("B.NS", 8, 1)))
+        self.assertEqual(paper.message().splitlines()[-2:], [
+            "Uptrend portfolio: ₹10,00,000 (0.0%). Bought: none. Sold: none", "Buying next session: B. Holding 0 of 20"])
+        self.run_day(1, picks())
+        self.assertEqual(paper.message().splitlines()[-1], "Uptrend portfolio: not updated today")
+
+
 class TestHook(PaperCase):
     def run_kind(self, kind, error=None):
         with patch.object(paper, "update", side_effect=error) as update, patch("src.track.update"):
@@ -209,12 +333,12 @@ class TestHook(PaperCase):
                 pass
         return update
 
-    def test_only_a_full_analysis_trades(self):
-        self.assertEqual(self.run_kind("Full analysis").call_count, 1)
+    def test_only_a_full_analysis_trades_in_both_portfolios(self):
+        self.assertEqual([c.args[1] for c in self.run_kind("Full analysis").call_args_list], [paper.OPENING, paper.UPTREND])
         self.assertEqual(self.run_kind("F-Scores").call_count, 0)
 
     def test_a_problem_never_fails_the_run(self):
-        self.run_kind("Full analysis", error=RuntimeError("boom"))
+        self.assertEqual(self.run_kind("Full analysis", error=RuntimeError("boom")).call_count, 2)  # the second still gets its turn
 
 
 class TestMessage(PaperCase):
