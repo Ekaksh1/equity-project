@@ -1,4 +1,4 @@
-"""The Paper portfolio tab: two pretend portfolios trading the main picks by fixed rules."""
+"""The Paper portfolio tab: pretend portfolios trading by fixed rules, side by side."""
 
 from typing import Any, Optional
 
@@ -11,14 +11,20 @@ from src.pages.common import cell, empty, row, stock_link, table, text_cell
 
 logger = get_logger(__name__)
 
-RULES = (f"Pretend money only. Two portfolios trade the main picks, each starting with {paper.rupees(paper.START_CASH)}. Both buy up "
+RULES = (f"Pretend money only. Three portfolios each start with {paper.rupees(paper.START_CASH)}, buy up "
          f"to {paper.BUYS_A_DAY} a day at the next open, hold up to {paper.SLOTS} stocks, and sell each after "
          f"{paper.HOLD_SESSIONS} sessions. Costs are taken off; dividends are left out.")
 OWN_RULES = {
     paper.OPENING: "Buys the best-ranked main picks, whichever way their price is heading.",
     paper.UPTREND: (f"Buys only main picks whose price is trending up, and sells one that falls {paper.UPTREND.stop:.0%} below what "
                     "it paid. A price that opens lower still is sold at that lower price."),
+    paper.MODEL: ("Buys the Nifty 500 stocks a formula likes best among those trending up, main picks or not, with the same "
+                  f"{paper.MODEL.stop:.0%} limit. The formula learned from 2016-2022 prices and did well on 2023-2026. It cannot "
+                  "warn of sudden falls."),
 }
+
+COLOURS = {paper.OPENING.title: theme.CHART_SERIES["price"], paper.UPTREND.title: theme.CHART_SERIES["sma50"],
+           paper.MODEL.title: "#B07CE8", "Nifty 50": theme.CHART_SERIES["sma20"]}
 
 
 def _day(text: str) -> str:
@@ -42,16 +48,14 @@ def value_chart(histories: dict[str, list[dict[str, Any]]], start_cash: float) -
         lines[title] = [values.get(d) for d in all_days]
     lines["Nifty 50"] = [round(start_cash * nifty_by_day[d] / first) if first and d in nifty_by_day else None for d in all_days]
     names = list(lines)
-    colours = [theme.CHART_SERIES[k] for k in ("price", "sma50", "sma20")] if len(names) == 3 else \
-        [theme.CHART_SERIES[k] for k in ("price", "sma20")]
     series = [
         {"name": name, "type": "line", "data": data, "showSymbol": False, "connectNulls": True,
          "lineStyle": {"width": 2, "color": colour}, "itemStyle": {"color": colour}}
-        for (name, data), colour in zip(lines.items(), colours)
+        for name, data in lines.items() for colour in [COLOURS[name]]
     ]
     return {
         "tooltip": {"trigger": "axis"},
-        "legend": {"data": names, "top": 0},
+        "legend": {"data": names, "top": 0, "type": "scroll"},
         "grid": {"left": 80, "right": 20, "top": 36, "bottom": 30},
         "xAxis": {"type": "category", "data": [_day(d) for d in all_days]},
         "yAxis": {"type": "value", "scale": True},
@@ -84,7 +88,7 @@ def _portfolio(rules: paper.Rules, account: Optional[dict[str, Any]], history: l
         ui.html(f"<h2>{rules.title}</h2>", sanitize=False)
         ui.label(OWN_RULES[rules]).classes("soft")
         if account is None or not history:
-            empty("It starts with the next full analysis that has a main pick.")
+            empty(f"It starts with the next full analysis that has {'a favourite' if rules.model else 'a main pick'}.")
             return
         held, sold, ordered = (paper.trades(status, rules) for status in ("held", "sold", "ordered"))
         latest, nifty = history[-1], paper.nifty_return(history)

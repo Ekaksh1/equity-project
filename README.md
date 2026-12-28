@@ -110,6 +110,7 @@ equity-project/
 │   ├── track_page.py   # The Track record tab
 │   ├── paper.py        # Paper portfolio: pretend money trading the main picks
 │   ├── paper_page.py   # The Paper portfolio tab
+│   ├── trend_model.py  # Ranks rising stocks for the third paper portfolio (weights in trend_model.json)
 │   ├── whatsapp.py     # The daily WhatsApp message
 │   ├── backtest_page.py # The Backtest tab
 │   ├── theme.py        # Colours, fonts, page frame and chart styling
@@ -191,6 +192,13 @@ A second portfolio, "Waits for an uptrend", starts with its own ₹10 lakh and f
   30% or more it waits 5 sessions, in case it is a split that Yahoo has not listed yet.
 
 On 2016-2022 prices neither change raised the average return. The 20% limit made the worst losses smaller.
+
+A third, "Follows the trend model", has the same 20% limit but does not use the main picks. It buys the favourites of a
+formula (`src/trend_model.py`) that weighs 28 clues from past prices and ranks every Nifty 500 stock trending up.
+The weights were learned on 2016-2022. In one test on 2023-2026 the fifth it liked best beat all rising stocks by 3.4% per
+60-session purchase after costs. That test used today's index members, which flatters it, and it cannot warn of sudden falls. The
+portfolio buys the top 2 a day from that fifth, a narrower choice than the one tested. It needs a list of 300 stocks or
+more and adds about half a minute to a run. How the model was made and tested is on the `ml-trend-test` branch.
 
 **Daily WhatsApp message.** The daily run can send the day's result through [CallMeBot](https://www.callmebot.com), a free,
 unofficial service that sees your phone number and the message.

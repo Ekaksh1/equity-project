@@ -1,9 +1,10 @@
-"""Paper portfolios: pretend money that trades the main picks by fixed rules.
+"""Paper portfolios: pretend money that trades by fixed rules.
 
-Two run side by side, each with its own money and tables. OPENING buys whatever ranks best.
-UPTREND buys only picks that are rising, and sells one that falls 20% below what it paid.
+Three run side by side, each with its own money and tables. OPENING buys the best main picks.
+UPTREND buys only main picks that are rising, and sells one that falls 20% below what it paid.
+MODEL has the same limit but buys the favourites of src.trend_model, main picks or not.
 
-Each new trading session's full analysis orders up to BUYS_A_DAY main picks not already
+Each new trading session's full analysis orders up to BUYS_A_DAY picks not already
 held, best first. An order is filled at the first open after it was made, and sold at the
 open once held HOLD_SESSIONS sessions, so nothing uses a price you could not have had.
 Costs come off every trade. Dividends are left out, for the Nifty 50 too.
@@ -19,7 +20,7 @@ from typing import Any, Optional
 
 import pandas as pd
 
-from src import database, store, track, views
+from src import database, store, track, trend_model, views
 from src.config import F_SCORE_COLUMN, get_logger
 from src.models import YahooRateLimited
 from src.results import load_results
@@ -48,13 +49,16 @@ GAP_WAIT = 5  # sessions to wait for that split before believing the fall
 class Rules:
     tables: str  # what its table names start with
     title: str
+    short: str  # its name in the daily message
     uptrend_only: bool = False
     stop: Optional[float] = None  # sell once this far below the entry price
+    model: bool = False  # buy the trend model's favourites instead of main picks
 
 
-OPENING = Rules("paper", "Buys at the next open")
-UPTREND = Rules("paper_uptrend", "Waits for an uptrend", uptrend_only=True, stop=0.20)
-PORTFOLIOS = (OPENING, UPTREND)
+OPENING = Rules("paper", "Buys at the next open", "Paper")
+UPTREND = Rules("paper_uptrend", "Waits for an uptrend", "Uptrend", uptrend_only=True, stop=0.20)
+MODEL = Rules("paper_model", "Follows the trend model", "Model", stop=0.20, model=True)
+PORTFOLIOS = (OPENING, UPTREND, MODEL)
 
 _TABLES = """
 CREATE TABLE IF NOT EXISTS {t}_account (
@@ -259,6 +263,16 @@ def _candidates(stocks: pd.DataFrame, taken: set[str]) -> pd.DataFrame:
     return chosen.sort_values([F_SCORE_COLUMN, "avg_traded_value", "symbol"], ascending=[False, False, True])
 
 
+def _favourites(stocks: pd.DataFrame, nifty: pd.DataFrame) -> pd.DataFrame:
+    """The trend model's favourites, best first. A problem means no new orders, not a missed day."""
+    try:
+        liked = trend_model.favourites([s for s in stocks["symbol"] if s.endswith(".NS")], nifty)
+    except Exception as e:
+        logger.warning(f"Paper portfolio: no picks from the trend model today: {e}")
+        liked = []
+    return stocks[stocks["symbol"].isin(liked)].set_index("symbol").reindex(liked).reset_index()
+
+
 def _save(conn: Any, rules: Rules, trade: dict[str, Any]) -> None:
     columns = [c for c in trade if c != "id"]
     if "id" in trade:
@@ -285,15 +299,22 @@ def update(known_at: str, rules: Rules = OPENING) -> bool:
     """
     known = account(rules)
     stocks = _load_stocks()
-    if known is None and not _any_pick(stocks):
+    if known is None and (stocks.empty or not (rules.model or _any_pick(stocks))):
         return False
     nifty = track._benchmark_prices()
     nifty = nifty if nifty.empty else track._days(nifty).dropna(subset=["Close"])
+    liked = _favourites(stocks, nifty) if rules.model and not stocks.empty else pd.DataFrame()
+    if known is None and rules.model and liked.empty:
+        return False
 
     held, ordered = trades("held", rules), trades("ordered", rules)
     prices = {t["symbol"]: _prices(t["symbol"]) for t in held + ordered}
     stopped = [t for t in trades("sold", rules) if t["stopped"]]  # old results may still pick them
-    ranked = _candidates(stocks, {t["symbol"] for t in held + ordered + stopped})
+    taken = {t["symbol"] for t in held + ordered + stopped}
+    if rules.model:
+        ranked = liked[~liked["symbol"].isin(taken)] if not liked.empty else liked
+    else:
+        ranked = _candidates(stocks, taken)
     # The best picks too, so one symbol or an index day Yahoo skipped does not hide a session.
     for symbol in list(ranked["symbol"].head(BUYS_A_DAY)) if not ranked.empty else []:
         prices[symbol] = _prices(symbol)
@@ -405,16 +426,16 @@ def _buying(rules: Rules) -> str:
     return f"Buying next session: {', '.join(_short(t) for t in trades('ordered', rules)) or 'none'}"
 
 
-def _uptrend_lines(day: str) -> list[str]:
-    """The second portfolio in two lines; none before it starts."""
-    history, start = days(UPTREND), account(UPTREND)
+def _extra_lines(rules: Rules, day: str) -> list[str]:
+    """One of the later portfolios in two lines; none before it starts."""
+    history, start = days(rules), account(rules)
     if not history or start is None:
         return []
     if history[-1]["day"] < day:
-        return ["Uptrend portfolio: not updated today"]
+        return [f"{rules.short} portfolio: not updated today"]
     value = history[-1]["value"]
-    return [f"Uptrend portfolio: {rupees(value)} ({percent(value / start['start_cash'] - 1)}). {_moves(UPTREND, history)}",
-            f"{_buying(UPTREND)}. Holding {len(trades('held', UPTREND))} of {SLOTS}"]
+    return [f"{rules.short} portfolio: {rupees(value)} ({percent(value / start['start_cash'] - 1)}). {_moves(rules, history)}",
+            f"{_buying(rules)}. Holding {len(trades('held', rules))} of {SLOTS}"]
 
 
 def message() -> Optional[str]:
@@ -436,4 +457,6 @@ def message() -> Optional[str]:
     if selling:
         lines.append(f"Selling next session: {', '.join(selling)}")
     lines.append(f"Holding {len(held)} of {SLOTS}")
-    return "\n".join(lines + _uptrend_lines(today["day"]))
+    for rules in PORTFOLIOS[1:]:
+        lines += _extra_lines(rules, today["day"])
+    return "\n".join(lines)

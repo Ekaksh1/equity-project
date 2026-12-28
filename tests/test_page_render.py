@@ -167,7 +167,7 @@ class TestPagesRender(unittest.TestCase):
             conn.execute("UPDATE paper_trades SET stopped = 1 WHERE symbol = 'ITC.NS'")
         self.visit({"/performance?tab=paper": ["₹10,10,000", "+1.0% since 28 Dec 26", "Nifty 50 +1.0%", "TCS.NS", "+5.0%",
                                                "1 of 1 closed trades made money", "+10.0%", "at 110.00, stopped trading", "Buying at the next open: INFY",
-                                               "Waits for an uptrend", "It starts with the next full analysis"]})
+                                               "Waits for an uptrend", "analysis that has a main pick", "Follows the trend model", "analysis that has a favourite"]})
         with database.get_connection() as conn:
             conn.execute("INSERT INTO paper_uptrend_account VALUES (1, '2026-12-29', 1000000, 990000)")
             conn.execute("INSERT INTO paper_uptrend_days VALUES ('2026-12-29', 990000, 990000, 101)")

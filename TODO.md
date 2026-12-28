@@ -402,11 +402,15 @@ signal with the backtest before it changes what the Today page shows.
   - Past prices, 2016-2022, moves close to the 52-week high held 60 sessions: waiting for an uptrend cost 0.44% a pick (t -1.48).
     Limits of 8, 10, 15 and 20% cost 2.76, 2.20, 1.12 and 0.65% a purchase, but cut the average of the
     worst 5% from -33% to -10, -12, -17 and -21%.
+- [x] **P5.9 Third paper portfolio: the trend model (M)** `[code]`
+  - A linear model on 28 price clues, made on the `ml-trend-test` branch. It passed marks fixed beforehand on 2021-2022 (+4.28% a
+    purchase over all rising stocks, t 3.17) and, once, on 2023-2026 (+3.40%, t 3.54). It is no better than jumpiness at spotting falls.
+  - The unseen years are used up, so do not tune it. Today's index members flatter the test; judge it live after 6 to 12 months.
 
 ## Not now
 
 - User accounts, cloud hosting or a mobile app: settle P2.6 first.
-- Machine-learning predictions: P2.4 must first show there is something to improve.
+- More machine learning: P5.9 must first hold up live.
 - Automatic trading: nothing here has been shown to make money.
 
 ## Sources

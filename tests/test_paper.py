@@ -326,6 +326,47 @@ class TestUptrend(PaperCase):
         self.assertEqual(paper.message().splitlines()[-1], "Uptrend portfolio: not updated today")
 
 
+class TestModel(PaperCase):
+    """The third portfolio: buys the trend model's favourites, main picks or not, and sells 20% down."""
+
+    def run_model(self, n, liked, prices=None):
+        seen = self.days[:n + 1]
+        stocks = pd.DataFrame([{"symbol": s, "name": s[:-3]} for s in ("A.NS", "B.NS", "C.NS", "D.NS")])
+        with patch.object(paper, "_load_stocks", return_value=stocks), \
+                patch.object(paper.trend_model, "favourites", side_effect=liked if isinstance(liked, Exception) else [liked]), \
+                patch.object(paper.track, "_stock_prices", side_effect=lambda s: (prices or {}).get(s, bars(self.days)).iloc[:n + 1]), \
+                patch.object(paper.track, "_benchmark_prices", return_value=bars(seen, 1000.0)):
+            return paper.update(f"{self.days[n].date()}T16:20:00+05:30", paper.MODEL)
+
+    def symbols(self, status):
+        return [t["symbol"] for t in paper.trades(status, paper.MODEL)]
+
+    def test_buys_its_favourites_best_first_and_not_twice(self):
+        self.run_model(0, ["C.NS", "A.NS", "B.NS"])
+        self.assertEqual(self.symbols("ordered"), ["C.NS", "A.NS"])
+        self.assertEqual(paper.trades("ordered", paper.MODEL)[0]["name"], "C")
+        self.run_model(1, ["C.NS", "A.NS", "B.NS"])
+        self.assertEqual((self.symbols("held"), self.symbols("ordered")), (["C.NS", "A.NS"], ["B.NS"]))
+
+    def test_does_not_start_without_favourites(self):
+        self.assertFalse(self.run_model(0, []))
+        self.assertIsNone(paper.account(paper.MODEL))
+
+    def test_a_problem_with_the_model_still_values_and_sells(self):
+        price = {"A.NS": bars(self.days, [100.0] * 2 + [75.0] * 78)}
+        self.run_model(0, ["A.NS"], price)
+        self.run_model(1, [], price)
+        with self.assertLogs(paper.logger, "WARNING"):
+            self.assertTrue(self.run_model(2, RuntimeError("boom"), price))
+        self.assertEqual(paper.trades("sold", paper.MODEL)[0]["exit_price"], 75.0)
+
+    def test_the_message_covers_it(self):
+        self.run_day(0, picks(("A.NS", 8, 1)))
+        self.run_model(0, ["B.NS"])
+        self.assertEqual(paper.message().splitlines()[-2:], [
+            "Model portfolio: ₹10,00,000 (0.0%). Bought: none. Sold: none", "Buying next session: B. Holding 0 of 20"])
+
+
 class TestHook(PaperCase):
     def run_kind(self, kind, error=None):
         with patch.object(paper, "update", side_effect=error) as update, patch("src.track.update"):
@@ -333,12 +374,12 @@ class TestHook(PaperCase):
                 pass
         return update
 
-    def test_only_a_full_analysis_trades_in_both_portfolios(self):
-        self.assertEqual([c.args[1] for c in self.run_kind("Full analysis").call_args_list], [paper.OPENING, paper.UPTREND])
+    def test_only_a_full_analysis_trades_in_every_portfolio(self):
+        self.assertEqual([c.args[1] for c in self.run_kind("Full analysis").call_args_list], [paper.OPENING, paper.UPTREND, paper.MODEL])
         self.assertEqual(self.run_kind("F-Scores").call_count, 0)
 
     def test_a_problem_never_fails_the_run(self):
-        self.assertEqual(self.run_kind("Full analysis", error=RuntimeError("boom")).call_count, 2)  # the second still gets its turn
+        self.assertEqual(self.run_kind("Full analysis", error=RuntimeError("boom")).call_count, 3)  # the others still get their turn
 
 
 class TestMessage(PaperCase):
