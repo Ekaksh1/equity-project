@@ -234,5 +234,29 @@ class TestOverlap(unittest.TestCase):
         self.assertAlmostEqual(backtest.month_t(jagged, overlap=3), backtest.month_t(jagged, overlap=0))  # never raised
 
 
+class TestYahooNames(unittest.TestCase):
+    def test_backtest_download_asks_yahoo_for_its_names_and_keeps_ours(self):
+        days = pd.date_range("2020-01-01", periods=3)
+        frame = pd.DataFrame(
+            {(n, c): [1.0, 2.0, 3.0] for n in ("BAGMANE-RR.NS", "AAPL") for c in ("Open", "Close", "Volume")},
+            index=days,
+        )
+        frame.columns = pd.MultiIndex.from_tuples(frame.columns)
+        with patch("src.backtest.yf.download", return_value=frame) as download:
+            prices = backtest._download(["BAGMANE.NS", "AAPL.US"])
+        self.assertEqual(sorted(download.call_args.args[0]), ["AAPL", "BAGMANE-RR.NS"])
+        self.assertEqual(sorted(prices), ["AAPL.US", "BAGMANE.NS"])
+
+    def test_data_check_asks_yahoo_for_its_name(self):
+        from src import data_check
+        with patch("src.data_check.yf.Ticker") as ticker:
+            ticker.return_value.get_info.return_value = {}
+            try:
+                data_check.check_stock("BAGMANE.NS")
+            except Exception:
+                pass
+        ticker.assert_called_once_with("BAGMANE-RR.NS")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,7 @@ import yfinance as yf
 
 from src.config import FILE_DIR, get_logger
 from src.models import LONG_TERM_DEBT_ROWS, REVENUE_ROWS, call_yahoo
+from src.utils import yahoo_symbol
 
 logger = get_logger(__name__)
 
@@ -50,7 +51,7 @@ def _missing_rows(frame: pd.DataFrame, rows: tuple) -> list[str]:
 
 def check_stock(symbol: str) -> list[str]:
     """Problems with one stock's data; an empty list means all is as expected."""
-    ticker = yf.Ticker(symbol)
+    ticker = yf.Ticker(yahoo_symbol(symbol))
     problems = []
     info = call_yahoo(ticker.get_info, f"company info for {symbol}") or {}
     missing = [f for f in INFO_FIELDS if info.get(f) in (None, "")]

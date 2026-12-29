@@ -37,6 +37,7 @@ from src.config import DATA_DIR, FILE_DIR, get_current_csv_file, get_logger
 from src.models import PRICE_BATCH_SIZE, call_yahoo
 from src.pipeline import breakout_flags
 from src.track import BENCHMARK, _nifty_return
+from src.utils import yahoo_symbol
 
 logger = get_logger(__name__)
 
@@ -82,16 +83,17 @@ def _download(symbols: list[str]) -> dict[str, pd.DataFrame]:
     prices: dict[str, pd.DataFrame] = {}
     for start in range(0, len(symbols), PRICE_BATCH_SIZE):
         batch = symbols[start:start + PRICE_BATCH_SIZE]
+        names = {yahoo_symbol(s): s for s in batch}
         data = call_yahoo(lambda: yf.download(
-            batch, start=PRICES_FROM, group_by="ticker", auto_adjust=True, threads=True, progress=False,  # noqa: B023 - called at once, inside this loop pass
+            list(names), start=PRICES_FROM, group_by="ticker", auto_adjust=True, threads=True, progress=False,  # noqa: B023 - called at once, inside this loop pass
         ), f"past prices for {len(batch)} symbols")
         if data is None or data.empty:
             continue
-        for symbol in batch:
+        for name, symbol in names.items():
             if isinstance(data.columns, pd.MultiIndex):
-                if symbol not in data.columns.get_level_values(0):
+                if name not in data.columns.get_level_values(0):
                     continue
-                frame = data[symbol]
+                frame = data[name]
             else:
                 frame = data
             frame = _plain_dates(frame)
