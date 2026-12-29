@@ -97,6 +97,15 @@ def _paper_expected(days_before: int) -> bool:
         return True
 
 
+def _back_up(**kwargs: bool) -> None:
+    try:
+        from src import backup
+
+        backup.backup_if_due(**kwargs)
+    except Exception as e:
+        logger.warning(f"Scheduled run: could not back up the database: {e}")
+
+
 def run_if_due() -> int:
     """Run a full analysis if one is due. Returns a process exit code."""
     from src.pipeline import RunInProgressError, run_full_pipeline
@@ -110,13 +119,8 @@ def run_if_due() -> int:
         logger.error(f"Scheduled run: could not check for a trading day: {e}")
         return 1
     logger.info(f"Scheduled run: {reason}")
-    try:
-        from src import backup
-
-        backup.backup_if_due()  # weekly, on trading days and holidays alike
-    except Exception as e:
-        logger.warning(f"Scheduled run: could not back up the database: {e}")
     if not due:
+        _back_up()  # holidays too, and days you ran it yourself
         whatsapp.send_daily()  # you ran it yourself, or the last send failed
         return 0
 
@@ -152,6 +156,7 @@ def run_if_due() -> int:
         whatsapp.send_problem("today's run failed. It tries again every hour until 22:15; the log says why.")
         return 1
     logger.info(f"Scheduled run finished: {result}")
+    _back_up(new_results=True)  # after the run, so the copy has today's results and paper trades
     if _paper_days() > days_before:
         whatsapp.send_daily()
     elif _paper_expected(days_before):

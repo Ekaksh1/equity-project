@@ -1,7 +1,7 @@
-"""Weekly copies of the database, so a broken or deleted history.db can be put back."""
+"""Daily copies of the database, so a broken or deleted history.db can be put back."""
 
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Optional, Union
 
@@ -10,8 +10,8 @@ from src.config import get_logger
 
 logger = get_logger(__name__)
 
-KEEP = 8
-EVERY = timedelta(days=7)
+KEEP = 7  # the newest, however close together
+KEEP_WEEKS = 8  # and the newest of each of the last weeks that have one
 PREFIX = "history_"
 STAMP = "%Y%m%d_%H%M%S"
 
@@ -44,8 +44,15 @@ def latest(folder: PathLike = None) -> Optional[datetime]:
     return _when(found[0]) if found else None
 
 
+def _to_keep(found: list[Path]) -> set[Path]:
+    weeks: dict[tuple[int, int], Path] = {}
+    for path in found:  # newest first
+        weeks.setdefault(_when(path).isocalendar()[:2], path)
+    return set(found[:KEEP]) | set(list(weeks.values())[:KEEP_WEEKS])
+
+
 def make_backup(db_path: PathLike = None, folder: PathLike = None, now: Optional[datetime] = None) -> Path:
-    """Copy the database with SQLite's backup API (safe while the app has it open); keep the last KEEP."""
+    """Copy the database with SQLite's backup API (safe while the app has it open); then remove old copies."""
     source_path, target_dir = _db(db_path), _folder(folder)
     if not source_path.exists():
         raise FileNotFoundError("No database yet; it is made by the first run.")
@@ -62,19 +69,21 @@ def make_backup(db_path: PathLike = None, folder: PathLike = None, now: Optional
     finally:
         source.close()
     partial.replace(target)
-    for old in backups(target_dir)[KEEP:]:
+    found = backups(target_dir)
+    for old in set(found) - _to_keep(found):
         old.unlink(missing_ok=True)
     logger.info(f"Backed up the database to {target.name}")
     return target
 
 
-def backup_if_due(db_path: PathLike = None, folder: PathLike = None, now: Optional[datetime] = None) -> Optional[Path]:
-    """Back up if there is a database and the last backup is a week old or missing."""
+def backup_if_due(db_path: PathLike = None, folder: PathLike = None, now: Optional[datetime] = None,
+                  new_results: bool = False) -> Optional[Path]:
+    """Back up if there is a database and no backup today, or a run has just added results."""
     if not _db(db_path).exists():
         return None
     now = now or datetime.now()
     last = latest(folder)
-    if last and now - last < EVERY:
+    if last and last.date() == now.date() and not new_results:
         return None
     return make_backup(db_path, folder, now)
 
@@ -82,5 +91,5 @@ def backup_if_due(db_path: PathLike = None, folder: PathLike = None, now: Option
 def summary(folder: PathLike = None) -> str:
     found = backups(folder)
     if not found:
-        return "No backup yet. The daily run makes one each week."
+        return "No backup yet. The daily run makes one each day."
     return f"Last backup {_when(found[0]):%d %b %Y, %H:%M}. {len(found)} kept."

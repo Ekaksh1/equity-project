@@ -57,14 +57,21 @@ class TestMakeBackup(BackupTest):
             self.back_up()
         self.assertFalse(self.db.exists())
 
-    def test_only_the_last_eight_are_kept(self):
-        make_db(self.db)
-        for day in range(10):
-            self.back_up(self.now + timedelta(days=7 * day))
+    def test_keeps_the_newest_seven_and_one_a_week_for_eight_weeks(self):
+        make_db(self.db, rows=1)
+        for day in range(100):  # Thursday 24 Dec to Friday 2 Apr
+            self.back_up(self.now + timedelta(days=day))
+        kept = [p.name[8:16] for p in backup.backups(self.dir)]
+        self.assertEqual(kept[:7], ["20270402", "20270401", "20270331", "20270330", "20270329", "20270328", "20270327"])
+        self.assertEqual(kept[7:], ["20270321", "20270314", "20270307", "20270228", "20270221", "20270214"])  # Sundays
+
+    def test_many_backups_in_one_day_do_not_push_out_older_weeks(self):
+        make_db(self.db, rows=1)
+        self.back_up(self.now - timedelta(days=7))
+        for minute in range(10):
+            self.back_up(self.now + timedelta(minutes=minute))
         kept = backup.backups(self.dir)
-        self.assertEqual(len(kept), backup.KEEP)
-        self.assertEqual(kept[0].name, "history_20270225_161500.db")  # newest first
-        self.assertEqual(kept[-1].name, "history_20270107_161500.db")
+        self.assertEqual((len(kept), kept[-1].name), (8, "history_20261217_161500.db"))
 
     def test_other_files_in_the_folder_are_left_alone(self):
         make_db(self.db)
@@ -80,20 +87,25 @@ class TestBackupIfDue(BackupTest):
         self.assertIsNone(backup.backup_if_due(db_path=self.db, folder=self.dir, now=self.now))
         self.assertFalse(self.dir.exists())
 
-    def test_one_a_week(self):
+    def due(self, now, **kwargs):
+        return backup.backup_if_due(db_path=self.db, folder=self.dir, now=now, **kwargs)
+
+    def test_one_a_day(self):
         make_db(self.db)
-        first = backup.backup_if_due(db_path=self.db, folder=self.dir, now=self.now)
-        self.assertIsNotNone(first)
-        later = self.now + timedelta(days=6, hours=23)
-        self.assertIsNone(backup.backup_if_due(db_path=self.db, folder=self.dir, now=later))
-        week = self.now + timedelta(days=7)
-        self.assertIsNotNone(backup.backup_if_due(db_path=self.db, folder=self.dir, now=week))
+        self.assertIsNotNone(self.due(self.now))
+        self.assertIsNone(self.due(self.now + timedelta(hours=6)))
+        self.assertIsNotNone(self.due(self.now + timedelta(hours=17)))  # the next morning
         self.assertEqual(len(backup.backups(self.dir)), 2)
+
+    def test_a_finished_run_is_copied_even_after_a_backup_that_day(self):
+        make_db(self.db)
+        self.due(self.now)
+        self.assertIsNotNone(self.due(self.now + timedelta(minutes=5), new_results=True))
 
 
 class TestSummary(BackupTest):
     def test_no_backup_yet(self):
-        self.assertEqual(backup.summary(self.dir), "No backup yet. The daily run makes one each week.")
+        self.assertEqual(backup.summary(self.dir), "No backup yet. The daily run makes one each day.")
 
     def test_latest_backup_and_count(self):
         make_db(self.db)
@@ -109,7 +121,21 @@ class TestDailyRun(unittest.TestCase):
         with patch.object(autorun, "is_due", return_value=(False, "no new trading day")), \
                 patch.object(backup, "backup_if_due") as backed_up:
             self.assertEqual(autorun.run_if_due(), 0)
-        backed_up.assert_called_once()
+        backed_up.assert_called_once_with()
+
+    def test_the_backup_comes_after_the_days_run(self):
+        from src import autorun
+        order = []
+        with patch.object(autorun, "is_due", return_value=(True, "due")), \
+                patch.object(autorun, "get_current_csv_file", return_value=Path("list.csv")), \
+                patch.object(autorun.stock_lists, "describe", return_value=None), \
+                patch.object(autorun, "_paper_days", return_value=0), \
+                patch.object(autorun, "_paper_expected", return_value=False), \
+                patch("src.data_check.check_if_due"), \
+                patch("src.pipeline.run_full_pipeline", side_effect=lambda *a, **k: order.append("run")), \
+                patch.object(backup, "backup_if_due", side_effect=lambda **k: order.append(k)):
+            self.assertEqual(autorun.run_if_due(), 0)
+        self.assertEqual(order, ["run", {"new_results": True}])
 
     def test_a_failed_backup_does_not_stop_the_run(self):
         from src import autorun

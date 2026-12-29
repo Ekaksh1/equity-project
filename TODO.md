@@ -287,6 +287,7 @@ signal with the backtest before it changes what the Today page shows.
   - Done 2026-12-24: `src/backup.py`. The daily run backs up once a week (holidays too); Settings
     has a Database backup row with "Back up now". To restore, close the app and copy a backup over
     `data/history.db`.
+  - Changed 2026-12-28: once a day, after the run so it has that day's results. Keeps the newest 7, and one a week for 8 weeks.
 
 - [x] **P5.2 Nifty 500 list with a trading-volume floor (M)** `[code]`
   - The F-Score edge in Indian studies is largest outside the biggest companies, so the bigger list

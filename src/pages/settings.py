@@ -205,8 +205,8 @@ def _data_check() -> None:
 
 
 def _backup() -> None:
-    ui.label("Once a week the daily run copies the database (results, run history, watchlist) "
-             "to data/backups, keeping the last 8.").classes("soft")
+    ui.label("The daily run copies the database (results, paper portfolios, watchlist) "
+             "to data/backups each day. It keeps the newest 7, and one a week for 8 weeks.").classes("soft")
     state = ui.label(backup.summary())
     backup_button = button("Back up now")
 

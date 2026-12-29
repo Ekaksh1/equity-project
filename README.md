@@ -93,7 +93,7 @@ equity-project/
 │   ├── config.py       # Paths, thresholds, and logging setup
 │   ├── models.py       # EquityTicker and FundamentalAnalysis
 │   ├── database.py     # SQLite run history (data/history.db)
-│   ├── backup.py       # Weekly copies of the database
+│   ├── backup.py       # Daily copies of the database
 │   ├── store.py        # The current results, in the same database
 │   ├── history.py      # Saves each run and its results to the history
 │   ├── changes.py      # Compares the latest run with the one before
@@ -147,8 +147,8 @@ If it is open in Excel then, the copy is kept and only the rename is tried again
 
 ## Backups
 
-Once a week the daily run copies `data/history.db` to `data/backups/history_<date>.db` and keeps
-the last 8. Settings shows the latest one and has **Back up now**. To restore, close the app and
+Each day the daily run copies `data/history.db` to `data/backups/history_<date>.db`, after the analysis so the copy has
+that day's results. It keeps the newest 7, and one a week for 8 weeks. Settings shows the latest one and has **Back up now**. To restore, close the app and
 copy a backup over `data/history.db`.
 
 ## Run history
