@@ -165,7 +165,7 @@ class TestPagesRender(unittest.TestCase):
                              "paid, exit_date, exit_price, received, last_price) VALUES (?, ?, '2026-12-28T16:30:00', '2026-12-28', 50000, "
                              "500, '2026-12-29', 100, 50000, '2027-03-29', 110, 55000, 105)", (symbol, status))
             conn.execute("UPDATE paper_trades SET stopped = 1 WHERE symbol = 'ITC.NS'")
-        self.visit({"/performance?tab=paper": ["₹10,10,000", "+1.0% since 28 Dec 26", "Nifty 50 +1.0%", "TCS.NS", "+5.0%",
+        self.visit({"/performance?tab=paper": ["₹1,010.00", "₹52.50", "+1.0% since 28 Dec 26", "Nifty 50 +1.0%", "TCS.NS", "+5.0%",
                                                "1 of 1 closed trades made money", "+10.0%", "at 110.00, stopped trading", "Buying at the next open: INFY",
                                                "Waits for an uptrend", "analysis that has a main pick", "Follows the trend model", "analysis that has a favourite"]})
         with database.get_connection() as conn:
@@ -174,7 +174,7 @@ class TestPagesRender(unittest.TestCase):
             conn.execute("INSERT INTO paper_uptrend_trades (symbol, status, ordered_at, session, budget, shares, entry_date, entry_price, paid, "
                          "exit_date, exit_price, received, cut) VALUES ('WIPRO.NS', 'sold', '2026-12-28T16:30:00', '2026-12-28', 50000, 500, "
                          "'2026-12-29', 100, 50000, '2026-12-29', 80, 40000, 1)")
-        self.visit({"/performance?tab=paper": ["₹10,10,000", "₹9,90,000", "-1.0% since 29 Dec 26", "WIPRO.NS", "at 80.00, fell to the limit"]})
+        self.visit({"/performance?tab=paper": ["₹1,010.00", "₹990.00", "-1.0% since 29 Dec 26", "WIPRO.NS", "at 80.00, fell to the limit"]})
 
     def test_with_no_results_yet(self):
         store.clear()

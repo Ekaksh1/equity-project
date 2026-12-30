@@ -28,6 +28,7 @@ from src.results import load_results
 logger = get_logger(__name__)
 
 START_CASH = 1_000_000.0
+SHOWN_START = 1_000.0  # amounts are shown as if this was the start; the trading itself uses START_CASH
 SLOTS = 20
 BUYS_A_DAY = 2
 HOLD_SESSIONS = 60
@@ -394,6 +395,11 @@ def rupees(value: float) -> str:
     return ("-" if round(value) < 0 else "") + "₹" + ",".join([*groups, tail])
 
 
+def shown(value: float, start_cash: float) -> str:
+    """An amount as it would be had the portfolio started with SHOWN_START, in rupees and paise."""
+    return f"₹{value * SHOWN_START / start_cash:,.2f}"
+
+
 def percent(fraction: float) -> str:
     text = f"{fraction * 100:+.1f}%"
     return "0.0%" if text in ("+0.0%", "-0.0%") else text
@@ -434,7 +440,7 @@ def _extra_lines(rules: Rules, day: str) -> list[str]:
     if history[-1]["day"] < day:
         return [f"{rules.short} portfolio: not updated today"]
     value = history[-1]["value"]
-    return [f"{rules.short} portfolio: {rupees(value)} ({percent(value / start['start_cash'] - 1)}). {_moves(rules, history)}",
+    return [f"{rules.short} portfolio: {shown(value, start['start_cash'])} ({percent(value / start['start_cash'] - 1)}). {_moves(rules, history)}",
             f"{_buying(rules)}. Holding {len(trades('held', rules))} of {SLOTS}"]
 
 
@@ -447,7 +453,7 @@ def message() -> Optional[str]:
     held = trades("held")
     nifty = nifty_return(history)
     lines = [
-        f"Paper portfolio, {date.fromisoformat(today['day']):%d %b}: {rupees(today['value'])} "
+        f"Paper portfolio, {date.fromisoformat(today['day']):%d %b}: {shown(today['value'], start['start_cash'])} "
         f"({percent(today['value'] / start['start_cash'] - 1)})",
         f"Nifty 50 since start: {percent(nifty) if nifty is not None else 'not known'}",
         _moves(OPENING, history),

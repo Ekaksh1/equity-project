@@ -184,6 +184,10 @@ traded value), bought at the next open with 1/20 of the portfolio each and sold 
 0.1% slippage come off each trade; dividends are left out, for the Nifty 50 too. "Clear all results" does not touch it.
 A stock with no price for 20 sessions is sold at its last one and marked "stopped trading"; a real delisting can lose more.
 
+Amounts on the tab and in the daily message are scaled to a ₹1,000 start (`SHOWN_START` in `src/paper.py`); percentages are the
+same either way. A real ₹1,000 would do worse: it cannot buy whole shares of 20 stocks, and the flat selling fee, about ₹16,
+would take far more of it.
+
 A second portfolio, "Waits for an uptrend", starts with its own ₹10 lakh and follows the same rules with two changes:
 
 - It buys only main picks that are rising: the 20-day average price is above the 50-day one, and the price is above its

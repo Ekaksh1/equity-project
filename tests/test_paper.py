@@ -321,7 +321,7 @@ class TestUptrend(PaperCase):
         self.assertNotIn("Uptrend", paper.message())
         self.run_trend(0, picks(("B.NS", 8, 1)))
         self.assertEqual(paper.message().splitlines()[-2:], [
-            "Uptrend portfolio: ₹10,00,000 (0.0%). Bought: none. Sold: none", "Buying next session: B. Holding 0 of 20"])
+            "Uptrend portfolio: ₹1,000.00 (0.0%). Bought: none. Sold: none", "Buying next session: B. Holding 0 of 20"])
         self.run_day(1, picks())
         self.assertEqual(paper.message().splitlines()[-1], "Uptrend portfolio: not updated today")
 
@@ -364,7 +364,7 @@ class TestModel(PaperCase):
         self.run_day(0, picks(("A.NS", 8, 1)))
         self.run_model(0, ["B.NS"])
         self.assertEqual(paper.message().splitlines()[-2:], [
-            "Model portfolio: ₹10,00,000 (0.0%). Bought: none. Sold: none", "Buying next session: B. Holding 0 of 20"])
+            "Model portfolio: ₹1,000.00 (0.0%). Bought: none. Sold: none", "Buying next session: B. Holding 0 of 20"])
 
 
 class TestHook(PaperCase):
@@ -389,8 +389,13 @@ class TestMessage(PaperCase):
         rising = bars(self.days[:2], [1000.0, 1002.0])
         self.run_day(1, picks(("B.NS", 8, 1)), nifty=rising)
         self.assertEqual(paper.message().splitlines(), [
-            "Paper portfolio, 29 Dec: ₹9,99,891 (0.0%)", "Nifty 50 since start: +0.2%", "Bought: A. Sold: none",
+            "Paper portfolio, 29 Dec: ₹999.89 (0.0%)", "Nifty 50 since start: +0.2%", "Bought: A. Sold: none",
             "Buying next session: B", "Holding 1 of 20"])
+
+    def test_amounts_are_shown_as_if_it_started_with_1000(self):
+        self.assertEqual([paper.shown(v, 1_000_000.0) for v in (1_000_000, 998_787.21, 49_270.32, 1_250_000)],
+                         ["₹1,000.00", "₹998.79", "₹49.27", "₹1,250.00"])
+        self.assertEqual(paper.shown(110.0, 100.0), "₹1,100.00")  # by its own start, whatever that was
 
     def test_rupees_use_indian_grouping(self):
         self.assertEqual([paper.rupees(v) for v in (999, 100000, 12345678, -50000)], ["₹999", "₹1,00,000", "₹1,23,45,678", "-₹50,000"])

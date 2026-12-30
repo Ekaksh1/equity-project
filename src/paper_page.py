@@ -11,9 +11,11 @@ from src.pages.common import cell, empty, row, stock_link, table, text_cell
 
 logger = get_logger(__name__)
 
-RULES = (f"Pretend money only. Three portfolios each start with {paper.rupees(paper.START_CASH)}, buy up "
+RULES = (f"Pretend money only. Three portfolios each start with {paper.rupees(paper.SHOWN_START)}, buy up "
          f"to {paper.BUYS_A_DAY} a day at the next open, hold up to {paper.SLOTS} stocks, and sell each after "
          f"{paper.HOLD_SESSIONS} sessions. Costs are taken off; dividends are left out.")
+SCALE = (f"Amounts are scaled down. The trades really use {paper.rupees(paper.START_CASH)}, because {paper.rupees(paper.SHOWN_START)} "
+         f"could not buy whole shares of {paper.SLOTS} stocks, and the flat selling fee would take much more of it.")
 OWN_RULES = {
     paper.OPENING: "Buys the best-ranked main picks, whichever way their price is heading.",
     paper.UPTREND: (f"Buys only main picks whose price is trending up, and sells one that falls {paper.UPTREND.stop:.0%} below what "
@@ -37,16 +39,16 @@ def _change(fraction: float) -> None:
         ui.label(text).classes("" if text == "0.0%" else "up" if fraction > 0 else "down")
 
 
-def value_chart(histories: dict[str, list[dict[str, Any]]], start_cash: float) -> dict[str, Any]:
-    """Each portfolio by day, against the same money in the Nifty 50 from the first day."""
+def value_chart(histories: dict[str, list[dict[str, Any]]], starts: dict[str, float]) -> dict[str, Any]:
+    """Each portfolio by day from SHOWN_START, against the same money in the Nifty 50 from the first day."""
     nifty_by_day = {d["day"]: d["nifty"] for history in histories.values() for d in history if d["nifty"]}
     all_days = sorted({d["day"] for history in histories.values() for d in history})
     first = next((nifty_by_day[d] for d in all_days if d in nifty_by_day), None)
     lines = {}
     for title, history in histories.items():
-        values = {d["day"]: round(d["value"]) for d in history}
+        values = {d["day"]: round(d["value"] * paper.SHOWN_START / starts[title], 2) for d in history}
         lines[title] = [values.get(d) for d in all_days]
-    lines["Nifty 50"] = [round(start_cash * nifty_by_day[d] / first) if first and d in nifty_by_day else None for d in all_days]
+    lines["Nifty 50"] = [round(paper.SHOWN_START * nifty_by_day[d] / first, 2) if first and d in nifty_by_day else None for d in all_days]
     names = list(lines)
     series = [
         {"name": name, "type": "line", "data": data, "showSymbol": False, "connectNulls": True,
@@ -67,6 +69,7 @@ def paper_tab() -> None:
     """Draw both paper portfolios in the current container."""
     ui.html("<h2>Paper portfolio</h2>", sanitize=False)
     ui.label(RULES).classes("soft")
+    ui.label(SCALE).classes("soft")
     try:
         accounts = {rules: paper.account(rules) for rules in paper.PORTFOLIOS}
         histories = {rules: paper.days(rules) for rules in paper.PORTFOLIOS}
@@ -78,7 +81,8 @@ def paper_tab() -> None:
         empty("It starts with the next full analysis that has a main pick.")
         return
     if len(max(started.values(), key=len)) > 1:
-        ui.echart(theme.chart(value_chart(started, paper.START_CASH))).classes("w-full").style("height: 300px")
+        starts = {rules.title: account["start_cash"] for rules, account in accounts.items() if account}
+        ui.echart(theme.chart(value_chart(started, starts))).classes("w-full").style("height: 300px")
     for rules in paper.PORTFOLIOS:
         _portfolio(rules, accounts[rules], histories[rules])
 
@@ -92,32 +96,31 @@ def _portfolio(rules: paper.Rules, account: Optional[dict[str, Any]], history: l
             return
         held, sold, ordered = (paper.trades(status, rules) for status in ("held", "sold", "ordered"))
         latest, nifty = history[-1], paper.nifty_return(history)
-        ui.label(paper.rupees(latest["value"])).classes("serif").style("font-size: 28px")
+        ui.label(paper.shown(latest["value"], account["start_cash"])).classes("serif").style("font-size: 28px")
         against = f" Nifty 50 {paper.percent(nifty)}." if nifty is not None else ""
         ui.label(f"{paper.percent(latest['value'] / account['start_cash'] - 1)} since {_day(account['started_on'])}.{against}")
-        ui.label(f"{paper.rupees(latest['cash'])} in cash, {len(held)} of {paper.SLOTS} stocks held. "
+        ui.label(f"{paper.shown(latest['cash'], account['start_cash'])} in cash, {len(held)} of {paper.SLOTS} stocks held. "
                  f"Worst fall from a high: {paper.percent(paper.worst_fall([d['value'] for d in history]))}.").classes("soft")
         if ordered:
             ui.label("Buying at the next open: " + ", ".join(t["symbol"].removesuffix(".NS") for t in ordered))
         ui.html("<h3>Holding</h3>", sanitize=False)
-        _holding(held)
+        _holding(held, account["start_cash"])
         ui.html("<h3>Closed trades</h3>", sanitize=False)
         _closed(sold)
 
 
-def _holding(held: list[dict[str, Any]]) -> None:
+def _holding(held: list[dict[str, Any]], start_cash: float) -> None:
     if not held:
         empty("Nothing held yet.")
         return
-    with table([("Stock", ""), ("Bought", ""), ("Shares", "num"), ("Paid", "num"), ("Worth now", "num"), ("Change", "num")]):
+    with table([("Stock", ""), ("Bought", ""), ("Paid", "num"), ("Worth now", "num"), ("Change", "num")]):
         for t in held:
             with row():
                 with cell():
                     stock_link(t["symbol"], t["name"] or "")
                 text_cell(f"{_day(t['entry_date'])} at {t['entry_price']:,.2f}")
-                text_cell(f"{t['shares']:,g}", "num")
-                text_cell(paper.rupees(t["paid"]), "num")
-                text_cell(paper.rupees(t["shares"] * t["last_price"]), "num")
+                text_cell(paper.shown(t["paid"], start_cash), "num")
+                text_cell(paper.shown(t["shares"] * t["last_price"], start_cash), "num")
                 _change(paper.net_return(t))
 
 
