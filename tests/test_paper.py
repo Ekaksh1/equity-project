@@ -367,6 +367,48 @@ class TestModel(PaperCase):
             "Model portfolio: ₹1,000.00 (0.0%). Bought: none. Sold: none", "Buying next session: B. Holding 0 of 20"])
 
 
+class TestBoth(PaperCase):
+    """The fourth portfolio: buys a stock only when it is a main pick and a favourite of the trend model."""
+
+    def run_both(self, n, stocks, liked, prices=None):
+        with patch.object(paper, "_load_stocks", return_value=stocks), \
+                patch.object(paper.trend_model, "favourites", side_effect=liked if isinstance(liked, Exception) else [liked]), \
+                patch.object(paper.track, "_stock_prices", side_effect=lambda s: (prices or {}).get(s, bars(self.days)).iloc[:n + 1]), \
+                patch.object(paper.track, "_benchmark_prices", return_value=bars(self.days[:n + 1], 1000.0)):
+            return paper.update(f"{self.days[n].date()}T16:20:00+05:30", paper.BOTH)
+
+    def symbols(self, status):
+        return [t["symbol"] for t in paper.trades(status, paper.BOTH)]
+
+    def test_buys_only_what_both_choose_in_the_models_order(self):
+        stocks = picks(("A.NS", 9, 9e9), ("B.NS", 7, 1e8), ("WEAK.NS", 5, 9e9), ("UNLIKED.NS", 9, 9e9))
+        self.run_both(0, stocks, ["WEAK.NS", "B.NS", "A.NS"])
+        self.assertEqual(self.symbols("ordered"), ["B.NS", "A.NS"])
+        self.run_both(1, stocks, ["WEAK.NS", "B.NS", "A.NS"])
+        self.assertEqual((self.symbols("held"), self.symbols("ordered")), (["B.NS", "A.NS"], []))
+
+    def test_does_not_start_until_they_agree(self):
+        stocks = picks(("A.NS", 9, 1), ("WEAK.NS", 5, 1))
+        self.assertFalse(self.run_both(0, stocks, ["WEAK.NS"]))
+        self.assertIsNone(paper.account(paper.BOTH))
+        self.assertTrue(self.run_both(1, stocks, ["A.NS"]))
+
+    def test_waits_in_cash_and_still_sells_when_they_stop_agreeing(self):
+        price = {"A.NS": bars(self.days, [100.0] * 2 + [75.0] * 78)}
+        self.run_both(0, picks(("A.NS", 8, 1)), ["A.NS"], price)
+        self.run_both(1, picks(("A.NS", 8, 1)), [], price)
+        with self.assertLogs(paper.logger, "WARNING"):
+            self.assertTrue(self.run_both(2, picks(("B.NS", 8, 1)), RuntimeError("boom"), price))
+        self.assertEqual(paper.trades("sold", paper.BOTH)[0]["exit_price"], 75.0)
+        self.assertEqual(self.symbols("ordered"), [])
+
+    def test_the_message_covers_it(self):
+        self.run_day(0, picks(("A.NS", 8, 1)))
+        self.run_both(0, picks(("B.NS", 8, 1)), ["B.NS"])
+        self.assertEqual(paper.message().splitlines()[-2:], [
+            "Both-agree portfolio: ₹1,000.00 (0.0%). Bought: none. Sold: none", "Buying next session: B. Holding 0 of 20"])
+
+
 class TestHook(PaperCase):
     def run_kind(self, kind, error=None):
         with patch.object(paper, "update", side_effect=error) as update, patch("src.track.update"):
@@ -375,11 +417,11 @@ class TestHook(PaperCase):
         return update
 
     def test_only_a_full_analysis_trades_in_every_portfolio(self):
-        self.assertEqual([c.args[1] for c in self.run_kind("Full analysis").call_args_list], [paper.OPENING, paper.UPTREND, paper.MODEL])
+        self.assertEqual([c.args[1] for c in self.run_kind("Full analysis").call_args_list], [paper.OPENING, paper.UPTREND, paper.MODEL, paper.BOTH])
         self.assertEqual(self.run_kind("F-Scores").call_count, 0)
 
     def test_a_problem_never_fails_the_run(self):
-        self.assertEqual(self.run_kind("Full analysis", error=RuntimeError("boom")).call_count, 3)  # the others still get their turn
+        self.assertEqual(self.run_kind("Full analysis", error=RuntimeError("boom")).call_count, 4)  # the others still get their turn
 
 
 class TestMessage(PaperCase):

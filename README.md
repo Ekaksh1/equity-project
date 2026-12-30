@@ -225,6 +225,10 @@ The weights were learned on 2016-2022. In one test on 2023-2026 the fifth it lik
 portfolio buys the top 2 a day from that fifth, a narrower choice than the one tested. It needs a list of 300 stocks or
 more and adds about half a minute to a run. How the model was made and tested is on the `ml-trend-test` branch.
 
+A fourth, "Buys when both agree", buys a stock only when it is a main pick and one of the formula's favourites too, best liked
+first, with the same 20% limit. Few stocks pass both (6 on 29 December 2026), so it can hold mostly cash for weeks. The mix
+cannot be tested on past prices, because Yahoo gives only 4-5 years of company accounts; this portfolio is its test.
+
 **Daily WhatsApp message.** The daily run can send the day's result through [CallMeBot](https://www.callmebot.com), a free,
 unofficial service that sees your phone number and the message.
 

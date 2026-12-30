@@ -11,7 +11,7 @@ from src.pages.common import cell, empty, row, stock_link, table, text_cell
 
 logger = get_logger(__name__)
 
-RULES = (f"Pretend money only. Three portfolios each start with {paper.rupees(paper.SHOWN_START)}, buy up "
+RULES = (f"Pretend money only. Four portfolios each start with {paper.rupees(paper.SHOWN_START)}, buy up "
          f"to {paper.BUYS_A_DAY} a day at the next open, hold up to {paper.SLOTS} stocks, and sell each after "
          f"{paper.HOLD_SESSIONS} sessions. Costs are taken off; dividends are left out.")
 SCALE = (f"Amounts are scaled down. The trades really use {paper.rupees(paper.START_CASH)}, because {paper.rupees(paper.SHOWN_START)} "
@@ -23,10 +23,13 @@ OWN_RULES = {
     paper.MODEL: ("Buys the Nifty 500 stocks a formula likes best among those trending up, main picks or not, with the same "
                   f"{paper.MODEL.stop:.0%} limit. The formula learned from 2016-2022 prices and did well on 2023-2026. It cannot "
                   "warn of sudden falls."),
+    paper.BOTH: ("Buys a stock only when it is a main pick and one of the formula's favourites too, with the same "
+                 f"{paper.BOTH.stop:.0%} limit. Few stocks pass both, so it can hold mostly cash for weeks. This mix has not been "
+                 "tested on past prices."),
 }
 
 COLOURS = {paper.OPENING.title: theme.CHART_SERIES["price"], paper.UPTREND.title: theme.CHART_SERIES["sma50"],
-           paper.MODEL.title: "#B07CE8", "Nifty 50": theme.CHART_SERIES["sma20"]}
+           paper.MODEL.title: "#B07CE8", paper.BOTH.title: "#F2E05B", "Nifty 50": theme.CHART_SERIES["sma20"]}
 
 
 def _day(text: str) -> str:
@@ -66,7 +69,7 @@ def value_chart(histories: dict[str, list[dict[str, Any]]], starts: dict[str, fl
 
 
 def paper_tab() -> None:
-    """Draw both paper portfolios in the current container."""
+    """Draw the paper portfolios in the current container."""
     ui.html("<h2>Paper portfolio</h2>", sanitize=False)
     ui.label(RULES).classes("soft")
     ui.label(SCALE).classes("soft")
@@ -92,7 +95,8 @@ def _portfolio(rules: paper.Rules, account: Optional[dict[str, Any]], history: l
         ui.html(f"<h2>{rules.title}</h2>", sanitize=False)
         ui.label(OWN_RULES[rules]).classes("soft")
         if account is None or not history:
-            empty(f"It starts with the next full analysis that has {'a favourite' if rules.model else 'a main pick'}.")
+            needs = "where both agree on a stock" if rules.picks_only else "that has a favourite" if rules.model else "that has a main pick"
+            empty(f"It starts with the next full analysis {needs}.")
             return
         held, sold, ordered = (paper.trades(status, rules) for status in ("held", "sold", "ordered"))
         latest, nifty = history[-1], paper.nifty_return(history)

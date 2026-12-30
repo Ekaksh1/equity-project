@@ -1,8 +1,9 @@
 """Paper portfolios: pretend money that trades by fixed rules.
 
-Three run side by side, each with its own money and tables. OPENING buys the best main picks.
+Four run side by side, each with its own money and tables. OPENING buys the best main picks.
 UPTREND buys only main picks that are rising, and sells one that falls 20% below what it paid.
 MODEL has the same limit but buys the favourites of src.trend_model, main picks or not.
+BOTH has it too, and buys only the favourites that are main picks as well.
 
 Each new trading session's full analysis orders up to BUYS_A_DAY picks not already
 held, best first. An order is filled at the first open after it was made, and sold at the
@@ -54,12 +55,14 @@ class Rules:
     uptrend_only: bool = False
     stop: Optional[float] = None  # sell once this far below the entry price
     model: bool = False  # buy the trend model's favourites instead of main picks
+    picks_only: bool = False  # with model: only the favourites that are main picks too
 
 
 OPENING = Rules("paper", "Buys at the next open", "Paper")
 UPTREND = Rules("paper_uptrend", "Waits for an uptrend", "Uptrend", uptrend_only=True, stop=0.20)
 MODEL = Rules("paper_model", "Follows the trend model", "Model", stop=0.20, model=True)
-PORTFOLIOS = (OPENING, UPTREND, MODEL)
+BOTH = Rules("paper_both", "Buys when both agree", "Both-agree", stop=0.20, model=True, picks_only=True)
+PORTFOLIOS = (OPENING, UPTREND, MODEL, BOTH)
 
 _TABLES = """
 CREATE TABLE IF NOT EXISTS {t}_account (
@@ -305,6 +308,8 @@ def update(known_at: str, rules: Rules = OPENING) -> bool:
     nifty = track._benchmark_prices()
     nifty = nifty if nifty.empty else track._days(nifty).dropna(subset=["Close"])
     liked = _favourites(stocks, nifty) if rules.model and not stocks.empty else pd.DataFrame()
+    if rules.picks_only and not liked.empty:
+        liked = liked[views.main_pick(liked)]
     if known is None and rules.model and liked.empty:
         return False
 
