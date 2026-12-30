@@ -94,6 +94,7 @@ equity-project/
 │   ├── models.py       # EquityTicker and FundamentalAnalysis
 │   ├── database.py     # SQLite run history (data/history.db)
 │   ├── backup.py       # Daily copies of the database
+│   ├── cloud.py        # Copy of the database in your own Supabase project
 │   ├── store.py        # The current results, in the same database
 │   ├── history.py      # Saves each run and its results to the history
 │   ├── changes.py      # Compares the latest run with the one before
@@ -150,6 +151,26 @@ If it is open in Excel then, the copy is kept and only the rename is tried again
 Each day the daily run copies `data/history.db` to `data/backups/history_<date>.db`, after the analysis so the copy has
 that day's results. It keeps the newest 7, and one a week for 8 weeks. Settings shows the latest one and has **Back up now**. To restore, close the app and
 copy a backup over `data/history.db`.
+
+### A copy in the cloud
+
+The app can also keep a copy of the database in your own free [Supabase](https://supabase.com) project, in case the PC is lost.
+The database on the PC stays the main one, so a run works without internet to Supabase. The copy holds the results, watchlist
+and paper trades, not the WhatsApp settings.
+
+1. In Supabase, create a new project and keep its database password.
+2. Press **Connect** and copy the **Session pooler** link. The direct link does not work on many home connections.
+3. Run `python run.py --mode cloud-copy`. It makes `data/cloud.json` (git ignores it).
+4. Put the link in that file, with your password in place of `[YOUR-PASSWORD]`. In the password, write `@ : / ? # %` as
+   `%40 %3A %2F %3F %23 %25`. Keep the link private: anyone with it can read and change that project.
+5. Run the same command again. It copies now, and after every daily run from then on.
+
+A free project switches itself off after a week without use. The daily copy normally prevents that. If it happens, the Today
+page, a Windows notification and WhatsApp (if set up) remind you once a day to switch it on again. They also warn when 400 of
+the free 500 MB are used, which takes about a year with the Nifty 500.
+
+To bring everything back, for example on a new PC, fill in `data/cloud.json` and run `python run.py --mode cloud-restore`. It
+backs up any database already there, and refuses if that one has newer runs unless you add `--replace`.
 
 ## Run history
 

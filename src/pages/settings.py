@@ -8,7 +8,18 @@ from nicegui import run as background
 from nicegui import ui
 from nicegui.events import UploadEventArguments
 
-from src import autorun, backup, data_check, history, runner, settings, stock_lists, store, theme
+from src import (
+    autorun,
+    backup,
+    cloud,
+    data_check,
+    history,
+    runner,
+    settings,
+    stock_lists,
+    store,
+    theme,
+)
 from src.config import (
     LOG_FILE_PATH,
     SETTING_PROBLEMS,
@@ -53,6 +64,7 @@ def settings_page() -> None:
         _setting("Yahoo data check", _data_check)
         _setting("Run history", _run_history)
         _setting("Database backup", _backup)
+        _setting("Cloud copy", _cloud_copy)
         with ui.expansion("Advanced").classes("w-full").style("margin-top: 8px"):
             _advanced(current_label)
 
@@ -222,6 +234,27 @@ def _backup() -> None:
         backup_button.enable()
 
     backup_button.on_click(back_up_now)
+
+
+def _cloud_copy() -> None:
+    ui.label("After each daily run the database is copied to your own Supabase project, in case this PC is lost.").classes("soft")
+    state = ui.label(cloud.summary())
+    if not cloud.is_set_up():
+        return
+    copy_button = button("Copy now")
+
+    async def copy_now() -> None:
+        copy_button.disable()
+        try:
+            await background.io_bound(cloud.copy_now)
+        except cloud.CloudError as e:
+            logger.warning(str(e))  # the text below says it too
+        if state.is_deleted:
+            return
+        state.set_text(cloud.summary())
+        copy_button.enable()
+
+    copy_button.on_click(copy_now)
 
 
 # ----- run history -----

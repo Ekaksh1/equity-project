@@ -7,7 +7,7 @@ from typing import Any, Optional
 import pandas as pd
 from nicegui import ui
 
-from src import autorun, changes, database, runner, stock_lists, store, theme, track, views
+from src import autorun, changes, cloud, database, runner, stock_lists, store, theme, track, views
 from src.config import get_current_csv_file, get_logger
 from src.pages.common import (
     button,
@@ -85,6 +85,9 @@ def today_page() -> None:
     watched = watched_symbols()
     with theme.page("today"):
         _run_line(data)
+        cloud_problem = cloud.problem()
+        if cloud_problem:
+            ui.label(cloud_problem).classes("down")
         state = views.today_state(data["list"] is not None, not data["df"].empty, data["finished"])
         with ui.element("div").classes("ledger-cols today-cols"):
             with ui.column().classes("ledger-body"):

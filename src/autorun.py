@@ -106,6 +106,15 @@ def _back_up(**kwargs: bool) -> None:
         logger.warning(f"Scheduled run: could not back up the database: {e}")
 
 
+def _copy_to_cloud(**kwargs: bool) -> None:
+    try:
+        from src import cloud
+
+        cloud.copy_if_due(**kwargs)
+    except Exception as e:
+        logger.warning(f"Scheduled run: could not copy to the cloud ({type(e).__name__})")
+
+
 def run_if_due() -> int:
     """Run a full analysis if one is due. Returns a process exit code."""
     from src.pipeline import RunInProgressError, run_full_pipeline
@@ -122,6 +131,7 @@ def run_if_due() -> int:
     if not due:
         _back_up()  # holidays too, and days you ran it yourself
         whatsapp.send_daily()  # you ran it yourself, or the last send failed
+        _copy_to_cloud()
         return 0
 
     try:
@@ -161,6 +171,7 @@ def run_if_due() -> int:
         whatsapp.send_daily()
     elif _paper_expected(days_before):
         whatsapp.send_problem("today's run finished, but the paper portfolio was not updated. The log says why.")
+    _copy_to_cloud(new_results=True)  # last, so a slow or missing cloud holds nothing up
     return 0
 
 
