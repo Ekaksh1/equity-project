@@ -8,7 +8,13 @@ from unittest.mock import patch
 import pandas as pd
 
 from src import history, paper, store
-from src.config import F_SCORE_COLUMN
+from src.config import (
+    F_SCORE_COLUMN,
+    PLEDGE_COLUMN,
+    PLEDGE_KIND_COLUMN,
+    PLEDGE_QUARTER_COLUMN,
+    Z_SCORE_COLUMN,
+)
 from tests.helpers import use_temp_store
 
 
@@ -407,6 +413,41 @@ class TestBoth(PaperCase):
         self.run_both(0, picks(("B.NS", 8, 1)), ["B.NS"])
         self.assertEqual(paper.message().splitlines()[-2:], [
             "Both-agree portfolio: ₹1,000.00 (0.0%). Bought: none. Sold: none", "Buying next session: B. Holding 0 of 20"])
+
+
+class TestRisky(PaperCase):
+    """Every portfolio but the first skips stocks the app warns about."""
+
+    def stocks(self):
+        rows = picks(("DEBT.NS", 9, 9e9), ("PLEDGED.NS", 9, 8e9), ("OK.NS", 8, 1e8), ("UNKNOWN.NS", 7, 1e8), ("WEAK.NS", 3, 1e8))
+        return rows.assign(**{"sector": "Industrials", Z_SCORE_COLUMN: [0.53, 5.0, 1.1, None, 5.0], PLEDGE_COLUMN: [0.0, 0.25, 0.24, None, 0.0],
+                              PLEDGE_QUARTER_COLUMN: "2026-09-30", PLEDGE_KIND_COLUMN: "pledged"})
+
+    def ordered(self, rules, stocks, liked=()):
+        prices = bars(pd.bdate_range(end=self.days[0], periods=250), [100.0 + i / 10 for i in range(250)])  # rising
+        with patch.object(paper, "_load_stocks", return_value=stocks), patch.object(paper.trend_model, "favourites", return_value=list(liked)), \
+                patch.object(paper.track, "_stock_prices", return_value=prices), \
+                patch.object(paper.track, "_benchmark_prices", return_value=bars(self.days[:1], 1000.0)):
+            paper.update(f"{self.days[0].date()}T16:20:00+05:30", rules)
+        return [t["symbol"] for t in paper.trades("ordered", rules)]
+
+    def test_skips_weak_balance_sheets_high_pledges_and_low_scores(self):
+        self.assertEqual(self.ordered(paper.UPTREND, self.stocks()), ["OK.NS", "UNKNOWN.NS"])
+        liked = ["WEAK.NS", "DEBT.NS", "PLEDGED.NS", "UNKNOWN.NS", "OK.NS"]
+        self.assertEqual(self.ordered(paper.MODEL, self.stocks(), liked), ["UNKNOWN.NS", "OK.NS"])
+        self.assertEqual(self.ordered(paper.BOTH, self.stocks(), liked), ["UNKNOWN.NS", "OK.NS"])
+
+    def test_the_first_portfolio_still_buys_them(self):
+        self.assertEqual(self.ordered(paper.OPENING, self.stocks()), ["DEBT.NS", "PLEDGED.NS"])
+
+    def test_all_risky_buys_nothing(self):
+        stocks = self.stocks().iloc[:2]
+        self.assertEqual(self.ordered(paper.UPTREND, stocks), [])
+        self.assertEqual(self.ordered(paper.MODEL, stocks, ["DEBT.NS"]), [])
+
+    def test_a_low_z_score_does_not_count_for_a_bank(self):
+        stocks = self.stocks().iloc[:1].assign(sector="Financial Services")
+        self.assertEqual(self.ordered(paper.UPTREND, stocks), ["DEBT.NS"])
 
 
 class TestHook(PaperCase):

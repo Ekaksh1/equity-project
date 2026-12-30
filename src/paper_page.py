@@ -16,6 +16,7 @@ RULES = (f"Pretend money only. Four portfolios each start with {paper.rupees(pap
          f"{paper.HOLD_SESSIONS} sessions. Costs are taken off; dividends are left out.")
 SCALE = (f"Amounts are scaled down. The trades really use {paper.rupees(paper.START_CASH)}, because {paper.rupees(paper.SHOWN_START)} "
          f"could not buy whole shares of {paper.SLOTS} stocks, and the flat selling fee would take much more of it.")
+RISKY = "Skips stocks with a weak balance sheet warning, a high promoter pledge, or an F-Score of 0 to 3 (since 30 Dec 26)."
 OWN_RULES = {
     paper.OPENING: "Buys the best-ranked main picks, whichever way their price is heading.",
     paper.UPTREND: (f"Buys only main picks whose price is trending up, and sells one that falls {paper.UPTREND.stop:.0%} below what "
@@ -93,7 +94,7 @@ def paper_tab() -> None:
 def _portfolio(rules: paper.Rules, account: Optional[dict[str, Any]], history: list[dict[str, Any]]) -> None:
     with ui.column().classes("ledger-section gap-1"):
         ui.html(f"<h2>{rules.title}</h2>", sanitize=False)
-        ui.label(OWN_RULES[rules]).classes("soft")
+        ui.label(OWN_RULES[rules] + (f" {RISKY}" if rules.skip_risky else "")).classes("soft")
         if account is None or not history:
             needs = "where both agree on a stock" if rules.picks_only else "that has a favourite" if rules.model else "that has a main pick"
             empty(f"It starts with the next full analysis {needs}.")

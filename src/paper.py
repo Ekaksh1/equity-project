@@ -4,6 +4,7 @@ Four run side by side, each with its own money and tables. OPENING buys the best
 UPTREND buys only main picks that are rising, and sells one that falls 20% below what it paid.
 MODEL has the same limit but buys the favourites of src.trend_model, main picks or not.
 BOTH has it too, and buys only the favourites that are main picks as well.
+From 30 December 2026 all but OPENING skip stocks the app warns about; see _is_risky.
 
 Each new trading session's full analysis orders up to BUYS_A_DAY picks not already
 held, best first. An order is filled at the first open after it was made, and sold at the
@@ -55,13 +56,14 @@ class Rules:
     uptrend_only: bool = False
     stop: Optional[float] = None  # sell once this far below the entry price
     model: bool = False  # buy the trend model's favourites instead of main picks
+    skip_risky: bool = False  # buy nothing the app warns about
     picks_only: bool = False  # with model: only the favourites that are main picks too
 
 
 OPENING = Rules("paper", "Buys at the next open", "Paper")
-UPTREND = Rules("paper_uptrend", "Waits for an uptrend", "Uptrend", uptrend_only=True, stop=0.20)
-MODEL = Rules("paper_model", "Follows the trend model", "Model", stop=0.20, model=True)
-BOTH = Rules("paper_both", "Buys when both agree", "Both-agree", stop=0.20, model=True, picks_only=True)
+UPTREND = Rules("paper_uptrend", "Waits for an uptrend", "Uptrend", uptrend_only=True, stop=0.20, skip_risky=True)
+MODEL = Rules("paper_model", "Follows the trend model", "Model", stop=0.20, model=True, skip_risky=True)
+BOTH = Rules("paper_both", "Buys when both agree", "Both-agree", stop=0.20, model=True, picks_only=True, skip_risky=True)
 PORTFOLIOS = (OPENING, UPTREND, MODEL, BOTH)
 
 _TABLES = """
@@ -277,6 +279,15 @@ def _favourites(stocks: pd.DataFrame, nifty: pd.DataFrame) -> pd.DataFrame:
     return stocks[stocks["symbol"].isin(liked)].set_index("symbol").reindex(liked).reset_index()
 
 
+def _is_risky(stock: pd.Series) -> bool:
+    """A weak balance sheet, high promoter pledge or F-Score of 0-3, as the Stocks page warns. Not known is not risky."""
+    return bool(views.distress_warning(stock) or views.pledge_warning(stock) or views.is_weak(stock.get(F_SCORE_COLUMN)))
+
+
+def _without_risky(stocks: pd.DataFrame) -> pd.DataFrame:
+    return stocks[[not _is_risky(stock) for _, stock in stocks.iterrows()]] if not stocks.empty else stocks
+
+
 def _save(conn: Any, rules: Rules, trade: dict[str, Any]) -> None:
     columns = [c for c in trade if c != "id"]
     if "id" in trade:
@@ -310,6 +321,8 @@ def update(known_at: str, rules: Rules = OPENING) -> bool:
     liked = _favourites(stocks, nifty) if rules.model and not stocks.empty else pd.DataFrame()
     if rules.picks_only and not liked.empty:
         liked = liked[views.main_pick(liked)]
+    if rules.skip_risky:
+        liked = _without_risky(liked)
     if known is None and rules.model and liked.empty:
         return False
 
@@ -321,6 +334,8 @@ def update(known_at: str, rules: Rules = OPENING) -> bool:
         ranked = liked[~liked["symbol"].isin(taken)] if not liked.empty else liked
     else:
         ranked = _candidates(stocks, taken)
+        if rules.skip_risky:
+            ranked = _without_risky(ranked)
     # The best picks too, so one symbol or an index day Yahoo skipped does not hide a session.
     for symbol in list(ranked["symbol"].head(BUYS_A_DAY)) if not ranked.empty else []:
         prices[symbol] = _prices(symbol)

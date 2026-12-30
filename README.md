@@ -229,6 +229,10 @@ A fourth, "Buys when both agree", buys a stock only when it is a main pick and o
 first, with the same 20% limit. Few stocks pass both (6 on 29 December 2026), so it can hold mostly cash for weeks. The mix
 cannot be tested on past prices, because Yahoo gives only 4-5 years of company accounts; this portfolio is its test.
 
+Since 30 December 2026 every portfolio but the first skips a new stock that has the weak balance sheet warning, a promoter pledge
+of 25% or more, or an F-Score of 0-3. A figure that is not known does not count against it. Stocks already bought or ordered
+are kept. This is meant to avoid some bad falls, not to raise the return. The first stays as it was, to compare with.
+
 **Daily WhatsApp message.** The daily run can send the day's result through [CallMeBot](https://www.callmebot.com), a free,
 unofficial service that sees your phone number and the message.
 
