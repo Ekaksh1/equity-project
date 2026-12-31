@@ -1,5 +1,6 @@
 import json
 import os
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date
@@ -41,6 +42,7 @@ from src.models import (
     FundamentalAnalysis,
     YahooRateLimited,
     f_score_applies,
+    last_final_moment,
     prefetch_prices,
     with_standard_scores,
 )
@@ -53,6 +55,8 @@ from src.utils import (
 )
 
 logger = get_logger(__name__)
+
+EXCHANGE_TZ = "Asia/Kolkata"
 
 # Called as hook(description, items_done, items_total, current_symbol).
 ProgressHook = Callable[[str, int, int, str], None]
@@ -172,12 +176,16 @@ INFO_COLUMNS = [
 
 
 def _is_stale(updated_at, max_age_hours: float) -> bool:
+    """Older than ``max_age_hours``, or saved before NSE's last close.
+
+    Age alone is not enough: daily runs start 24 hours apart, so yesterday's figures are
+    often a few seconds too young.
+    """
     ts = pd.to_datetime(updated_at, errors="coerce")
     if pd.isna(ts):
         return True
-    if ts.tzinfo is not None:
-        ts = ts.tz_convert(None)
-    return (pd.Timestamp.now() - ts) > pd.Timedelta(hours=max_age_hours)
+    saved = ts.to_pydatetime().timestamp()  # a time without a zone is this PC's local time
+    return time.time() - saved > max_age_hours * 3600 or saved < last_final_moment(EXCHANGE_TZ).timestamp()
 
 
 def gather_equity_info(
@@ -185,7 +193,7 @@ def gather_equity_info(
     max_age_hours: float = INFO_MAX_AGE_HOURS,
     failures: Optional[dict[str, str]] = None,
 ) -> int:
-    """Fetch company info for new symbols and refresh rows older than ``max_age_hours``.
+    """Fetch company info for new symbols and refresh rows that are out of date (see ``_is_stale``).
 
     Refreshing only overwrites the info columns, so F-Scores and breakout results
     already in the workbook are kept. Returns the number of symbols fetched.

@@ -340,7 +340,7 @@ market-cap cutoff is in rupees; other currencies are converted with Yahoo's rate
 
 These live in [src/config.py](src/config.py):
 - `DEFAULT_SYMBOL_SUFFIX`: Added to symbols without one (default `.NS`; set to empty to add none)
-- `INFO_MAX_AGE_HOURS`: Step 0 re-fetches company info older than this (default `24`)
+- `INFO_MAX_AGE_HOURS`: Step 0 re-fetches company info older than this (default `24`), and always info saved before the last market close
 - `STATEMENTS_MAX_AGE_DAYS`: Financial statements are downloaded again after this many days (default `7`)
 - `PROCESS_DATA_FILE_PATH`: The old results workbook (`data/processed_data.xlsx`), read once to move its results into the database
 

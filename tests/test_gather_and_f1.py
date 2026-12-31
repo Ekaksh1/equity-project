@@ -42,8 +42,10 @@ class TestGatherRefresh(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def _run(self, fetch=_fake_fetch):
+    def _run(self, fetch=_fake_fetch, minutes_since_close=120):
+        close = pd.Timestamp.now(tz="Asia/Kolkata") - pd.Timedelta(minutes=minutes_since_close)
         with temp_store(self.xlsx), \
+                patch.object(pipeline, "last_final_moment", return_value=close), \
                 patch.object(EquityTicker, "_fetch_data", fetch):
             count = pipeline.gather_equity_info(self.csv, max_age_hours=24)
         return count, read_results(self.xlsx).set_index("symbol")
@@ -57,6 +59,19 @@ class TestGatherRefresh(unittest.TestCase):
         self.assertEqual(out.loc["OLD.NS", "Piotroski F1 Score"], 55.0)  # results kept
         self.assertEqual(out.loc["FRESH.NS", "name"], "Fresh name")      # not refetched
         self.assertEqual(out.loc["NEW.NS", "name"], "NEW.NS Ltd")
+
+    def test_figures_from_before_the_last_close_are_refreshed(self):
+        # Two daily runs start 24 hours apart, so the second finds figures a few seconds too young.
+        saved = pd.Timestamp.now() - pd.Timedelta(hours=23, minutes=59, seconds=44)
+        write_results(pd.DataFrame({
+            "symbol": ["OLD.NS", "FRESH.NS"], "name": ["Old name", "Fresh name"],
+            "market_capitalization": [1, 2], "current_price": [10.0, 20.0],
+            "updated_at": [saved, pd.Timestamp.now() - pd.Timedelta(minutes=5)],
+        }), self.xlsx)
+        count, out = self._run(minutes_since_close=15)
+        self.assertEqual(count, 2)  # OLD (saved before the close) + NEW
+        self.assertEqual(out.loc["OLD.NS", "current_price"], 123.0)
+        self.assertEqual(out.loc["FRESH.NS", "current_price"], 20.0)  # saved after the close
 
     def test_failed_refresh_keeps_existing_row(self):
         count, out = self._run(fetch=lambda self: setattr(self, "fetch_error", "timeout"))
