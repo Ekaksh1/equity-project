@@ -31,7 +31,7 @@ class CloudCase(unittest.TestCase):
             patcher = patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
-        for target in ("src.cloud._notify", "src.whatsapp.send"):
+        for target in ("src.cloud._notify", "src.phone.send"):
             patcher = patch(target)
             setattr(self, target.rsplit(".", 1)[1], patcher.start())
             self.addCleanup(patcher.stop)

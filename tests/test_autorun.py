@@ -121,8 +121,8 @@ class TestRunIfDue(unittest.TestCase):
 
     def messages(self, days=(1, 2), **kwargs):
         with patch.object(autorun, "_paper_days", side_effect=days), \
-                patch.object(autorun.whatsapp, "send_daily") as daily, \
-                patch.object(autorun.whatsapp, "send_problem") as problem:
+                patch.object(autorun.phone, "send_daily") as daily, \
+                patch.object(autorun.phone, "send_problem") as problem:
             self.run_it(**kwargs)
         return daily.call_count, problem.call_count
 

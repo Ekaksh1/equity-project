@@ -19,7 +19,7 @@ from xml.sax.saxutils import escape
 import pandas as pd
 import yfinance as yf
 
-from src import database, paper, stock_lists, whatsapp
+from src import database, paper, phone, stock_lists
 from src.config import get_current_csv_file, get_logger
 from src.models import YahooRateLimited, call_yahoo, last_final_moment
 
@@ -130,7 +130,7 @@ def run_if_due() -> int:
     logger.info(f"Scheduled run: {reason}")
     if not due:
         _back_up()  # holidays too, and days you ran it yourself
-        whatsapp.send_daily()  # you ran it yourself, or the last send failed
+        phone.send_daily()  # you ran it yourself, or the last send failed
         _copy_to_cloud()
         return 0
 
@@ -144,7 +144,7 @@ def run_if_due() -> int:
     csv = get_current_csv_file()
     if csv is None:
         logger.error("Scheduled run: no stock list chosen. Pick one on the Symbols page.")
-        whatsapp.send_problem("the daily run needs a stock list. Pick one on the Settings page.")
+        phone.send_problem("the daily run needs a stock list. Pick one on the Settings page.")
         return 1
     current = stock_lists.describe(csv)
     if current and current.key:
@@ -163,14 +163,14 @@ def run_if_due() -> int:
         return 0
     except Exception as e:
         logger.error(f"Scheduled run failed: {e}")
-        whatsapp.send_problem("today's run failed. It tries again every hour until 22:15; the log says why.")
+        phone.send_problem("today's run failed. It tries again every hour until 22:15; the log says why.")
         return 1
     logger.info(f"Scheduled run finished: {result}")
     _back_up(new_results=True)  # after the run, so the copy has today's results and paper trades
     if _paper_days() > days_before:
-        whatsapp.send_daily()
+        phone.send_daily()
     elif _paper_expected(days_before):
-        whatsapp.send_problem("today's run finished, but the paper portfolio was not updated. The log says why.")
+        phone.send_problem("today's run finished, but the paper portfolio was not updated. The log says why.")
     _copy_to_cloud(new_results=True)  # last, so a slow or missing cloud holds nothing up
     return 0
 

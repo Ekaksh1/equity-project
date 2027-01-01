@@ -1,4 +1,4 @@
-"""Tests for the daily WhatsApp message (nothing is sent)."""
+"""Tests for sending through WhatsApp (nothing is sent)."""
 
 import io
 import json
@@ -10,14 +10,12 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from src import whatsapp
-from tests.helpers import use_temp_store
 
 
 class WhatsAppCase(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
-        use_temp_store(self, Path(folder.name))
         self.file = Path(folder.name) / "whatsapp.json"
         patcher = patch.object(whatsapp, "SETTINGS_FILE", self.file)
         patcher.start()
@@ -65,27 +63,6 @@ class TestSend(WhatsAppCase):
                 self.assertFalse(whatsapp.send("hello"))
         self.assertNotIn("test-key", " ".join(logs.output))
         self.assertNotIn("0000000000", " ".join(logs.output))
-
-
-class TestDaily(WhatsAppCase):
-    def test_each_day_is_sent_once_and_a_failed_send_is_retried(self):
-        with patch.object(whatsapp.paper, "days", return_value=[{"day": "2026-12-28"}]), \
-                patch.object(whatsapp.paper, "message", return_value="text"), \
-                patch.object(whatsapp, "send", side_effect=[False, True, True]) as send:
-            for _ in range(3):
-                whatsapp.send_daily()
-        self.assertEqual(send.call_count, 2)
-
-    def test_a_problem_is_reported_once_a_day(self):
-        with patch.object(whatsapp, "send", return_value=True) as send:
-            whatsapp.send_problem("The daily run failed", today="2026-12-28")
-            whatsapp.send_problem("The daily run failed", today="2026-12-28")
-            whatsapp.send_problem("The daily run failed", today="2026-12-29")
-        self.assertEqual(send.call_count, 2)
-
-    def test_problems_never_reach_the_run(self):
-        with patch.object(whatsapp.paper, "days", side_effect=RuntimeError("boom")):
-            whatsapp.send_daily()
 
 
 if __name__ == "__main__":

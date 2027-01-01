@@ -255,14 +255,14 @@ def copy_if_due(new_results: bool = False) -> None:
 # ---------------------------------------------------------------- the reminder
 
 def _remind() -> None:
-    """Say what is wrong, once a day, with a Windows notification and on WhatsApp if that is set up."""
+    """Say what is wrong, once a day, with a Windows notification and on your phone if that is set up."""
     saved, today = status(), date.today().isoformat()
     if not saved["problem"] or saved["told"] == today:
         return
-    from src import whatsapp
+    from src import phone
 
     _notify(saved["problem"])
-    whatsapp.send(f"Equity project: {saved['problem']}")
+    phone.send(f"Equity project: {saved['problem']}")
     _save_status(told=today)
 
 

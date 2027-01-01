@@ -112,7 +112,9 @@ equity-project/
 │   ├── paper.py        # Paper portfolio: pretend money trading the main picks
 │   ├── paper_page.py   # The Paper portfolio tab
 │   ├── trend_model.py  # Ranks rising stocks for the third paper portfolio (weights in trend_model.json)
-│   ├── whatsapp.py     # The daily WhatsApp message
+│   ├── phone.py        # The daily message to your phone
+│   ├── ntfy.py         # Sends it as a phone notification
+│   ├── whatsapp.py     # Or sends it on WhatsApp
 │   ├── backtest_page.py # The Backtest tab
 │   ├── theme.py        # Colours, fonts, page frame and chart styling
 │   ├── views.py        # Wording and filters the pages share (verdicts, run line)
@@ -156,7 +158,7 @@ copy a backup over `data/history.db`.
 
 The app can also keep a copy of the database in your own free [Supabase](https://supabase.com) project, in case the PC is lost.
 The database on the PC stays the main one, so a run works without internet to Supabase. The copy holds the results, watchlist
-and paper trades, not the WhatsApp settings.
+and paper trades, not the phone message settings.
 
 1. In Supabase, create a new project and keep its database password.
 2. Press **Connect** and copy the **Session pooler** link. The direct link does not work on many home connections.
@@ -166,7 +168,7 @@ and paper trades, not the WhatsApp settings.
 5. Run the same command again. It copies now, and after every daily run from then on.
 
 A free project switches itself off after a week without use. The daily copy normally prevents that. If it happens, the Today
-page, a Windows notification and WhatsApp (if set up) remind you once a day to switch it on again. They also warn when 400 of
+page, a Windows notification and your phone (if set up) remind you once a day to switch it on again. They also warn when 400 of
 the free 500 MB are used, which takes about a year with the Nifty 500.
 
 To bring everything back, for example on a new PC, fill in `data/cloud.json` and run `python run.py --mode cloud-restore`. It
@@ -233,12 +235,20 @@ Since 30 December 2026 every portfolio but the first skips a new stock that has 
 of 25% or more, or an F-Score of 0-3. A figure that is not known does not count against it. Stocks already bought or ordered
 are kept. This is meant to avoid some bad falls, not to raise the return. The first stays as it was, to compare with.
 
-**Daily WhatsApp message.** The daily run can send the day's result through [CallMeBot](https://www.callmebot.com), a free,
-unofficial service that sees your phone number and the message.
+**Daily message on your phone.** The daily run can send the day's result as a notification through [ntfy](https://ntfy.sh), a
+free app that needs no account.
 
-1. Follow CallMeBot's WhatsApp steps to get a key.
-2. Run `python run.py --mode whatsapp-test`. It makes `data/whatsapp.json` (git ignores it).
-3. Put your number (with +91) and the key in that file, and run the command again to get a test message.
+1. Install ntfy from the Play Store or App Store.
+2. Run `python run.py --mode phone-test`. It makes a random channel name in `data/ntfy.json` (git ignores it).
+3. In the app, press **+** and type that channel name.
+4. Run the same command again to get a test message.
+
+Anyone who knows the channel name can read the messages, so keep it private. To change it, delete the file and start again. ntfy's
+server sees the text and keeps it for 12 hours, so a phone that is offline for longer misses that day's message.
+
+WhatsApp is used instead when ntfy is not set up. It goes through [CallMeBot](https://www.callmebot.com), a free, unofficial
+service that sees your phone number and the message, and that was not taking new users on 1 January 2027. Get a key from it, run
+`python run.py --mode whatsapp-test`, put your number (with +91) and the key in `data/whatsapp.json`, and run it again.
 
 ## Daily automatic run
 

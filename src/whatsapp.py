@@ -1,4 +1,4 @@
-"""Sends the paper portfolio's daily summary to your own WhatsApp through CallMeBot.
+"""Sends a message to your own WhatsApp through CallMeBot.
 
 CallMeBot is a free, unofficial service for messages to yourself. It sees the phone number
 and the text. Both the number and the key stay in data/whatsapp.json, which git ignores,
@@ -10,10 +10,8 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date
 from typing import Optional
 
-from src import database, paper
 from src.config import DATA_DIR, get_logger
 
 logger = get_logger(__name__)
@@ -63,34 +61,3 @@ def send(text: str) -> bool:
         logger.warning(f"WhatsApp: CallMeBot did not accept the message (status {status}); check the number and key")
         return False
     return True
-
-
-def _once(kind: str, day: str, text: str) -> None:
-    """Send unless this kind already went out for the day; a failed send can be tried again."""
-    with database.get_connection() as conn:
-        conn.execute("CREATE TABLE IF NOT EXISTS whatsapp_sent (kind TEXT PRIMARY KEY, day TEXT NOT NULL)")
-        row = conn.execute("SELECT day FROM whatsapp_sent WHERE kind = ?", (kind,)).fetchone()
-    if row and row["day"] >= day:
-        return
-    if send(text):
-        with database.get_connection() as conn:
-            conn.execute("INSERT OR REPLACE INTO whatsapp_sent VALUES (?, ?)", (kind, day))
-        logger.info(f"WhatsApp: sent the {kind} message for {day}")
-
-
-def send_daily() -> None:
-    """Send the paper portfolio's latest day, once."""
-    try:
-        history, text = paper.days(), paper.message()
-        if history and text:
-            _once("daily", history[-1]["day"], text)
-    except Exception as e:
-        logger.warning(f"WhatsApp: could not send the daily message ({type(e).__name__})")
-
-
-def send_problem(text: str, today: Optional[str] = None) -> None:
-    """Say that something went wrong, at most once a day."""
-    try:
-        _once("problem", today or date.today().isoformat(), f"Equity project: {text}")
-    except Exception as e:
-        logger.warning(f"WhatsApp: could not send the problem message ({type(e).__name__})")

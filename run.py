@@ -34,10 +34,11 @@ SETTING_OPTIONS = {
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="run.py", description="Equity Analysis Application")
     parser.add_argument(
-        "--mode", choices=["gui", "cli", "test", "scheduled", "check-data", "backtest", "whatsapp-test", "cloud-copy", "cloud-restore"],
+        "--mode", choices=["gui", "cli", "test", "scheduled", "check-data", "backtest", "phone-test", "whatsapp-test", "cloud-copy", "cloud-restore"],
         default="gui",
         help="Application mode; 'scheduled' runs a full analysis only if one is due after the NSE close; "
              "'check-data' checks that Yahoo still sends the data the app reads; "
+             "'phone-test' makes your ntfy channel, or sends a test message to your phone once it exists; "
              "'whatsapp-test' makes the WhatsApp settings file, or sends a test message once it is filled in; "
              "'cloud-copy' makes the Supabase settings file, or copies the database there once it is filled in; "
              "'cloud-restore' brings the database back from Supabase",
@@ -175,6 +176,16 @@ def main():
     if args.mode == "scheduled":
         from src import autorun
         sys.exit(autorun.run_if_due())
+
+    if args.mode == "phone-test":
+        from src import ntfy
+        if not ntfy.is_set_up():
+            ntfy.make_settings_file()
+            print(f"Your channel name is in {ntfy.SETTINGS_FILE}. Add it in the ntfy app, then run this again.")
+            sys.exit(0 if ntfy.is_set_up() else 1)
+        sent = ntfy.send("Test message. Daily summaries will arrive here.")
+        print("ntfy accepted it. Check your phone." if sent else "Not sent. The line above says why.")
+        sys.exit(0 if sent else 1)
 
     if args.mode == "whatsapp-test":
         from src import whatsapp
