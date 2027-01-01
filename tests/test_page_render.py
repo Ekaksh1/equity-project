@@ -80,7 +80,7 @@ class TestPagesRender(unittest.TestCase):
         self.addCleanup(store.clear)
         self.addCleanup(config.set_uploaded_file_path, None)
         self.visit({
-            "/": ["Breakouts today", "Tata Consultancy Services", "Watching", "Near the 52-week high", "4.9% below"],
+            "/": ["Picks today", "1 stock passes", "Breakouts today", "Tata Consultancy Services", "Watching", "Near the 52-week high", "4.9% below"],
             "/stocks": ["All 3", "Breakouts 1", "F-Score 7+ 1", "Value 1", "Near high 1", "Main pick 1", "3 of 3 stocks, 1 breakout"],
             "/stocks?stock=TCS.NS": ["Strong finances: 8 of 9 checks pass", "P/B", "7.52", "52-week high", "4.9% below it", "F-Score 8, ",
                                      "Promoters have pledged 32% of their shares (Sep 2026)", "Promoter pledge",
@@ -108,7 +108,7 @@ class TestPagesRender(unittest.TestCase):
                 found = sorted(user.find(ui.html).elements, key=lambda e: e.id)  # ids follow page order
                 headings.extend(e.content for e in found if e.content.startswith("<h3>"))
         asyncio.run(run())
-        self.assertEqual(headings[:2], ["<h3>Near the 52-week high</h3>", "<h3>Breakouts today</h3>"])
+        self.assertEqual(headings[:3], ["<h3>Picks today</h3>", "<h3>Near the 52-week high</h3>", "<h3>Breakouts today</h3>"])
 
     def test_performance_with_a_backtest_and_signals(self):
         def signal(key, edge, t):

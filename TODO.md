@@ -408,6 +408,12 @@ signal with the backtest before it changes what the Today page shows.
     purchase over all rising stocks, t 3.17) and, once, on 2023-2026 (+3.40%, t 3.54). It is no better than jumpiness at spotting falls.
   - The unseen years are used up, so do not tune it. Today's index members flatter the test; judge it live after 6 to 12 months.
 
+- [x] **P5.10 Fewer picks on Today (S)** `[code]`
+  - Done 2027-01-01: `views.today_picks`. Today opens with Picks today: F-Score 8+ and near the 52-week high, watched
+    first, then the 5 closest. Near-high list and breakouts fold under More. On the 31 Dec Nifty 500 run: 13 pass.
+  - Counted first: the main pick passed 46-51 a day; F-Score 7+, cheap and near high passed 1 (a REIT).
+  - Not yet: the track record does not record these picks, so they cannot be judged live yet.
+
 ## Not now
 
 - User accounts, cloud hosting or a mobile app: settle P2.6 first.

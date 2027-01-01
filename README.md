@@ -9,8 +9,10 @@ looks the same offline:
 
 - **Today** (`/`): when the last run was and when the next is, with **Run now**. During a run
   started there, each of the five steps shows as waiting, running, done or failed, with its
-  time and a live **Log**. Then: what changed since the run before; the stocks closest to
-  their 52-week high; today's breakouts (new ones marked; the backtest found no edge in them); the biggest F-Score
+  time and a live **Log**. Then: what changed since the run before; **Picks today**, stocks with an F-Score
+  of 8 or more within 10% of their 52-week high (watched first, then the 5 closest; "Nothing
+  passes today" when none do); under **More**, the stocks closest to
+  their 52-week high and today's breakouts (new ones marked; the backtest found no edge in them); the biggest F-Score
   changes; your watchlist; and the track record so far.
 - **Stocks** (`/stocks`): every stock in one table, with quick filters (All, Breakouts,
   F-Score 7+, Value, Watching, Thin trading), search, a sector filter and more filters folded away. Click a stock

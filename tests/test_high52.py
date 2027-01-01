@@ -150,3 +150,35 @@ class TestWiring(unittest.TestCase):
         self.assertFalse(df["near_high"].any())
         self.assertEqual(views.near_high_rows(df), [])
         self.assertIsNone(results.table_rows(df)[0]["from_high"])
+
+
+class TestTodayPicks(unittest.TestCase):
+    """Picks today: F-Score 8+ and near the 52-week high, top 5 shown."""
+
+    def frame(self, rows):
+        return pd.DataFrame(rows, columns=["symbol", "name", "F-Score", "near_high", "below_52w_high", "thin"])
+
+    def test_only_strong_stocks_near_their_high(self):
+        from src import views
+        df = self.frame([
+            ("A.NS", "A", 8, True, 0.05, False),
+            ("B.NS", "B", 7, True, 0.01, False),   # F-Score 7 is not enough
+            ("C.NS", "C", 9, False, 0.20, False),  # not near its high
+            ("D.NS", "D", 9, True, 0.02, True),    # thin
+        ])
+        picks = views.today_picks(df, set())
+        self.assertEqual([r["symbol"] for r in picks["rows"]], ["A.NS"])
+        self.assertEqual(picks["total"], 1)
+        self.assertEqual(picks["rows"][0]["below"], 5.0)
+
+    def test_watched_first_then_closest_and_only_five(self):
+        from src import views
+        df = self.frame([(f"S{i}.NS", f"S{i}", 8, True, i / 100, False) for i in range(1, 8)])
+        picks = views.today_picks(df, {"S6.NS"})
+        self.assertEqual([r["symbol"] for r in picks["rows"]], ["S6.NS", "S1.NS", "S2.NS", "S3.NS", "S4.NS"])
+        self.assertEqual(picks["total"], 7)
+
+    def test_old_results_without_the_columns(self):
+        from src import views
+        self.assertEqual(views.today_picks(pd.DataFrame({"symbol": ["A.NS"]}), set()), {"rows": [], "total": 0})
+        self.assertEqual(views.today_picks(pd.DataFrame(), set()), {"rows": [], "total": 0})

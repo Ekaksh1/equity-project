@@ -174,6 +174,40 @@ def _since_last_run(data: dict[str, Any], watched: set[str]) -> None:
     if found is not None:
         ui.label(views.change_summary(found, watched)).classes("soft")
 
+    _picks(data["df"], watched)
+    with ui.expansion("More: near the high and breakouts").classes("w-full"):
+        _more(data, watched)
+    _later(data, watched)
+
+
+def _picks(df: pd.DataFrame, watched: set[str]) -> None:
+    picks = views.today_picks(df, watched)
+    with ui.column().classes("ledger-section"):
+        ui.html("<h3>Picks today</h3>", sanitize=False)
+        total = picks["total"]
+        if not total:
+            empty("Nothing passes today: no stock has an F-Score of 8 or more near its 52-week high.")
+            return
+        shown = len(picks["rows"])
+        count = "1 stock passes" if total == 1 else f"{total} stocks pass"
+        ui.label(f"{count}: F-Score 8 or more, within 10% of the 52-week high"
+                 + (f". Showing the {shown} closest to their high." if shown < total else ".")
+                 + " Ideas to look into, not buy signals.").classes("soft")
+        with table([("Stock", ""), ("F-Score", ""), ("Price", "num"), ("Day", "num"), ("From high", "num")]):
+            for r in picks["rows"]:
+                with row():
+                    with cell():
+                        stock_link(r["symbol"], r["name"], watched)
+                    with cell():
+                        score_cell(r["score"])
+                    text_cell(money(r["price"], r["symbol"], r["currency"]), "num")
+                    with cell("num"):
+                        day_label(r["day"])
+                    text_cell(f"{r['below']:.1f}% below", "num")
+
+
+def _more(data: dict[str, Any], watched: set[str]) -> None:
+    found: Optional[changes.RunChanges] = data["changes"]
     near = views.near_high_rows(data["df"])
     if near:
         with ui.column().classes("ledger-section"):
@@ -219,6 +253,9 @@ def _since_last_run(data: dict[str, Any], watched: set[str]) -> None:
                 for stock in sorted(found.ended_breakouts, key=lambda s: s.symbol not in watched):
                     stock_link(stock.symbol, stock.name, watched)
 
+
+def _later(data: dict[str, Any], watched: set[str]) -> None:
+    found: Optional[changes.RunChanges] = data["changes"]
     sections = views.later_sections(found)
     ordered = views.ordered_score_changes(found, watched, hidden=views.thin_symbols(data["df"])) if found else []
     if "score_changes" in sections and ordered:

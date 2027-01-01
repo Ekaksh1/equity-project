@@ -282,6 +282,22 @@ def near_high_rows(df: pd.DataFrame, limit: int = 10) -> list[dict[str, Any]]:
             for _, r in near.head(limit).iterrows()]
 
 
+PICK_SCORE, PICKS_SHOWN = 8, 5  # Picks today: F-Score 8+ and near the 52-week high, top 5 shown
+
+
+def today_picks(df: pd.DataFrame, watched: set[str], limit: int = PICKS_SHOWN) -> dict[str, Any]:
+    """Stocks with F-Score 8+ near their 52-week high; watched first, then closest. ``total`` counts all."""
+    if df.empty or not {"near_high", "below_52w_high", F_SCORE_COLUMN} <= set(df.columns):
+        return {"rows": [], "total": 0}
+    score = pd.to_numeric(df[F_SCORE_COLUMN], errors="coerce")
+    passing = df[(score >= PICK_SCORE) & _flag(df, "near_high") & ~_flag(df, "thin")]
+    passing = passing.assign(_watched=~passing["symbol"].isin(watched))
+    passing = passing.sort_values(["_watched", "below_52w_high"], kind="stable")
+    rows = [{"symbol": r["symbol"], **_row_basics(r), "below": round(float(r["below_52w_high"]) * 100, 1)}
+            for _, r in passing.head(limit).iterrows()]
+    return {"rows": rows, "total": len(passing)}
+
+
 def chip_counts(df: pd.DataFrame, watched: set[str]) -> dict[str, int]:
     return {chip: len(chip_filter(df, chip, watched)) for chip in CHIPS}
 
