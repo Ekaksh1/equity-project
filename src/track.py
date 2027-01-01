@@ -112,7 +112,7 @@ def update() -> int:
 
     Returns how many signals were measured. Problems with one stock are logged and skipped.
     """
-    added = database.record_signals() + database.record_main_picks()
+    added = database.record_signals() + database.record_main_picks() + database.record_today_picks()
     if added:
         logger.info(f"Track record: {added} new signals")
     table = database.signals()

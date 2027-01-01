@@ -412,7 +412,8 @@ signal with the backtest before it changes what the Today page shows.
   - Done 2027-01-01: `views.today_picks`. Today opens with Picks today: F-Score 8+ and near the 52-week high, watched
     first, then the 5 closest. Near-high list and breakouts fold under More. On the 31 Dec Nifty 500 run: 13 pass.
   - Counted first: the main pick passed 46-51 a day; F-Score 7+, cheap and near high passed 1 (a REIT).
-  - Not yet: the track record does not record these picks, so they cannot be judged live yet.
+  - Track record: each run saves `today_pick` for every stock that passes (all of them, not just the 5 shown);
+    a stock is recorded as Picks today the first day it passes (`record_today_picks`). Judge it about 1 Feb 2027.
 
 ## Not now
 

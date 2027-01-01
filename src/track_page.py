@@ -12,7 +12,7 @@ from src.pages.common import button, empty
 
 logger = get_logger(__name__)
 
-KIND_NAMES = {database.BREAKOUT: "Breakout", database.MAIN_PICK: "Main pick"}
+KIND_NAMES = {database.BREAKOUT: "Breakout", database.MAIN_PICK: "Main pick", database.TODAY_PICK: "Picks today"}
 
 
 def _pct(value: Optional[float]) -> str:

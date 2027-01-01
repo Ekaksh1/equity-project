@@ -182,3 +182,9 @@ class TestTodayPicks(unittest.TestCase):
         from src import views
         self.assertEqual(views.today_picks(pd.DataFrame({"symbol": ["A.NS"]}), set()), {"rows": [], "total": 0})
         self.assertEqual(views.today_picks(pd.DataFrame(), set()), {"rows": [], "total": 0})
+
+    def test_the_mask_marks_every_passing_stock_not_just_five(self):
+        from src import views
+        df = self.frame([(f"S{i}.NS", f"S{i}", 8, True, i / 100, False) for i in range(1, 8)] + [("X.NS", "X", 7, True, 0.01, False)])
+        self.assertEqual(views.today_pick_mask(df).tolist(), [True] * 7 + [False])
+        self.assertFalse(views.today_pick_mask(pd.DataFrame({"symbol": ["A.NS"]})).any())

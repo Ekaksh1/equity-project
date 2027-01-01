@@ -38,10 +38,10 @@ def snapshot() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     if not store.has_results():
         return [], []
     # Imported here: views needs the runner, which needs this module.
-    from src.views import main_pick
+    from src.views import main_pick, today_pick_mask
 
     df, swings = load_results()
-    picks = main_pick(df)
+    picks, today = main_pick(df), today_pick_mask(df)
     stocks = []
     for i, r in df.iterrows():
         if pd.isna(r["symbol"]):
@@ -63,7 +63,7 @@ def snapshot() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
             "breakout": int(bool(r["breakout"])),
             "breakout_date": pd.to_datetime(r["Classic Breakout Date"], errors="coerce"),
             "support": r["support"], "resistance": r["resistance"],
-            "main_pick": int(picks.loc[i]),
+            "main_pick": int(picks.loc[i]), "today_pick": int(today.loc[i]),
         })
     swing_rows = [
         {"symbol": s["symbol"], "date": str(s["Date"])[:10], "swing_type": s["Swing Type"], "price": s["Swing Price"]}

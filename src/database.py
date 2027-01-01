@@ -16,8 +16,8 @@ import pandas as pd
 from src.config import DATA_DIR
 
 DB_PATH: Path = DATA_DIR / "history.db"
-SCHEMA_VERSION = 6  # 2 added signals, 3 the watchlist, 4 the 0-9 standard_score, 5 main_pick, 6 pledges
-BREAKOUT, MAIN_PICK = "Classic Breakout", "Main pick"  # kinds of signal
+SCHEMA_VERSION = 7  # 2 added signals, 3 the watchlist, 4 the 0-9 standard_score, 5 main_pick, 6 pledges, 7 today_pick
+BREAKOUT, MAIN_PICK, TODAY_PICK = "Classic Breakout", "Main pick", "Picks today"  # kinds of signal
 SAME_PICK_DAYS = 28  # a main pick that drops out and returns sooner than this is not a new one
 
 SCHEMA = """
@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS run_stocks (
     support REAL,
     resistance REAL,
     main_pick INTEGER,           -- 1 or 0; NULL in runs from before it was saved
+    today_pick INTEGER,          -- 1 or 0 for Picks today; NULL in runs from before it was saved
     PRIMARY KEY (run_id, symbol)
 );
 CREATE TABLE IF NOT EXISTS watchlist (  -- yours: never cleared with the results
@@ -177,17 +178,19 @@ def _add_standard_scores(conn: sqlite3.Connection) -> None:
     conn.executemany("UPDATE run_stocks SET standard_score = ? WHERE run_id = ? AND symbol = ?", filled)
 
 
-def _add_main_pick(conn: sqlite3.Connection) -> None:
-    """Add run_stocks.main_pick to an older database; its old runs stay NULL."""
-    if "main_pick" not in {row["name"] for row in conn.execute("PRAGMA table_info(run_stocks)")}:
-        conn.execute("ALTER TABLE run_stocks ADD COLUMN main_pick INTEGER")
+def _add_pick_columns(conn: sqlite3.Connection) -> None:
+    """Add run_stocks.main_pick and today_pick to an older database; its old runs stay NULL."""
+    have = {row["name"] for row in conn.execute("PRAGMA table_info(run_stocks)")}
+    for column in ("main_pick", "today_pick"):
+        if column not in have:
+            conn.execute(f"ALTER TABLE run_stocks ADD COLUMN {column} INTEGER")
 
 
 def init_schema(db_path: Optional[Union[str, Path]] = None) -> None:
     with get_connection(db_path) as conn:
         conn.executescript(SCHEMA)
         _add_standard_scores(conn)
-        _add_main_pick(conn)
+        _add_pick_columns(conn)
         row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
         if row is None:
             conn.execute("INSERT INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),))
@@ -312,25 +315,35 @@ def record_signals(kind: str = BREAKOUT, db_path: Optional[Union[str, Path]] = N
 
 
 def record_main_picks(db_path: Optional[Union[str, Path]] = None) -> int:
-    """Add stocks that became a main pick in a finished run, dated by that run. Returns how many.
+    """Add stocks that became a main pick in a finished run, dated by that run. Returns how many."""
+    return _record_picks("main_pick", MAIN_PICK, db_path)
 
-    A stock is new if the last run that covered it did not pick it, and no main pick of it is
+
+def record_today_picks(db_path: Optional[Union[str, Path]] = None) -> int:
+    """Add stocks that first passed Picks today in a finished run, dated by that run. Returns how many."""
+    return _record_picks("today_pick", TODAY_PICK, db_path)
+
+
+def _record_picks(column: str, kind: str, db_path: Optional[Union[str, Path]]) -> int:
+    """Record stocks whose ``column`` turned 1 as signals of ``kind``.
+
+    A stock is new if the last run that covered it did not pick it, and no pick of that kind is
     recorded within SAME_PICK_DAYS, so one hovering around a cutoff is not counted again and again.
     """
     init_schema(db_path)
     with get_connection(db_path) as conn:
         recorded: dict[str, list[date]] = {}
-        for row in conn.execute("SELECT symbol, signal_date FROM signals WHERE kind = ?", (MAIN_PICK,)):
+        for row in conn.execute("SELECT symbol, signal_date FROM signals WHERE kind = ?", (kind,)):
             recorded.setdefault(row["symbol"], []).append(date.fromisoformat(row["signal_date"]))
         became = conn.execute(
             """
             SELECT * FROM (
-                SELECT s.symbol, s.name, s.f_score, s.main_pick, r.id, r.started_at,
-                       LAG(s.main_pick) OVER (PARTITION BY s.symbol ORDER BY r.started_at, r.id) AS before
+                SELECT s.symbol, s.name, s.f_score, s.{column} AS picked, r.id, r.started_at,
+                       LAG(s.{column}) OVER (PARTITION BY s.symbol ORDER BY r.started_at, r.id) AS before
                 FROM run_stocks s JOIN runs r ON r.id = s.run_id
-                WHERE s.main_pick IS NOT NULL AND r.status = 'finished'
-            ) WHERE main_pick = 1 AND COALESCE(before, 0) = 0 ORDER BY started_at, id
-            """
+                WHERE s.{column} IS NOT NULL AND r.status = 'finished'
+            ) WHERE picked = 1 AND COALESCE(before, 0) = 0 ORDER BY started_at, id
+            """.format(column=column)
         ).fetchall()
         added = 0
         for row in became:
@@ -341,7 +354,7 @@ def record_main_picks(db_path: Optional[Union[str, Path]] = None) -> int:
             conn.execute(
                 "INSERT INTO signals (symbol, signal_date, kind, first_seen_at, first_run_id, name, f_score) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (row["symbol"], day.isoformat(), MAIN_PICK, row["started_at"], row["id"], row["name"], row["f_score"]),
+                (row["symbol"], day.isoformat(), kind, row["started_at"], row["id"], row["name"], row["f_score"]),
             )
             days.append(day)
             added += 1
