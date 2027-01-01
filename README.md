@@ -235,8 +235,8 @@ Since 30 December 2026 every portfolio but the first skips a new stock that has 
 of 25% or more, or an F-Score of 0-3. A figure that is not known does not count against it. Stocks already bought or ordered
 are kept. This is meant to avoid some bad falls, not to raise the return. The first stays as it was, to compare with.
 
-**Daily message on your phone.** The daily run can send the day's result as a notification through [ntfy](https://ntfy.sh), a
-free app that needs no account.
+**Daily message on your phone.** The daily run can send the day's main pick count, breakouts and paper portfolios as a
+notification through [ntfy](https://ntfy.sh), a free app that needs no account.
 
 1. Install ntfy from the Play Store or App Store.
 2. Run `python run.py --mode phone-test`. It makes a random channel name in `data/ntfy.json` (git ignores it).

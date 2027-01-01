@@ -1,15 +1,17 @@
-"""Messages to your phone: the paper portfolio's daily summary, and anything that went wrong.
+"""Messages to your phone: the daily summary, and anything that went wrong.
 
 They go through ntfy if it is set up, otherwise through WhatsApp. Neither set up means nothing is sent.
 """
 
-from datetime import date
+from datetime import date, datetime
 from typing import Optional
 
 from src import database, ntfy, paper, whatsapp
 from src.config import get_logger
 
 logger = get_logger(__name__)
+
+_MAX_NAMES = 20  # breakouts listed by name
 
 
 def send(text: str) -> bool:
@@ -29,12 +31,33 @@ def _once(kind: str, day: str, text: str) -> None:
         logger.info(f"Phone message: sent the {kind} message for {day}")
 
 
+def _count(number: int, thing: str) -> str:
+    return f"{number} {thing}{'' if number == 1 else 's'}"
+
+
+def _run_details() -> str:
+    """The latest full analysis in two lines; empty if there is none or it cannot be read."""
+    try:
+        run = next((r for r in database.finished_runs(limit=50) if r["kind"] == "Full analysis"), None)
+        if run is None:
+            return ""
+        stocks = database.run_stocks(run["id"])
+        names = [s.removesuffix(".NS") for s in stocks.loc[stocks["breakout"] == 1, "symbol"]]
+        more = f" and {len(names) - _MAX_NAMES} more" if len(names) > _MAX_NAMES else ""
+        breakouts = f"{_count(len(names), 'breakout')}: {', '.join(names[:_MAX_NAMES])}{more}" if names else "No breakouts"
+        return (f"Run of {datetime.fromisoformat(run['started_at']):%d %b}: {stocks['standard_score'].notna().sum()} of "
+                f"{_count(len(stocks), 'stock')} scored, {_count(int((stocks['main_pick'] == 1).sum()), 'main pick')}\n{breakouts}\n\n")
+    except Exception as e:
+        logger.warning(f"Phone message: left out the run details ({type(e).__name__})")
+        return ""
+
+
 def send_daily() -> None:
-    """Send the paper portfolio's latest day, once."""
+    """Send the latest run and the paper portfolio's latest day, once."""
     try:
         history, text = paper.days(), paper.message()
         if history and text:
-            _once("daily", history[-1]["day"], text)
+            _once("daily", history[-1]["day"], _run_details() + text)
     except Exception as e:
         logger.warning(f"Phone message: could not send the daily message ({type(e).__name__})")
 

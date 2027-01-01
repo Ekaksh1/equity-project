@@ -9,7 +9,7 @@ import urllib.error
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from src import ntfy, phone
+from src import database, ntfy, phone
 from tests.helpers import use_temp_store
 
 
@@ -99,6 +99,40 @@ class TestDaily(PhoneCase):
             for _ in range(3):
                 phone.send_daily()
         self.assertEqual(send.call_count, 2)
+
+    def daily_text(self):
+        with patch.object(phone.paper, "days", return_value=[{"day": "2026-12-31"}]), \
+                patch.object(phone.paper, "message", return_value="portfolios"), \
+                patch.object(phone, "send", return_value=True) as send:
+            phone.send_daily()
+        return send.call_args.args[0]
+
+    def add_run(self, breakouts, kind="Full analysis"):
+        run = database.start_run(kind, "schedule", started_at="2026-12-31T16:15:00")
+        stocks = [{"symbol": s, "standard_score": 50.0, "breakout": 1, "main_pick": 0} for s in breakouts]
+        stocks += [{"symbol": "GOOD.NS", "standard_score": 80.0, "breakout": 0, "main_pick": 1},
+                   {"symbol": "BANK.NS", "standard_score": None, "breakout": 0, "main_pick": 0}]
+        database.finish_run(run, "finished", stocks=stocks)
+
+    def test_the_run_comes_before_the_portfolios(self):
+        self.add_run(["A.NS", "M&M.NS"])
+        self.add_run([], kind="Breakouts")  # one step run by hand later is not the day's run
+        self.assertEqual(self.daily_text(), "Run of 31 Dec: 3 of 4 stocks scored, 1 main pick\n2 breakouts: A, M&M\n\nportfolios")
+
+    def test_a_day_without_breakouts(self):
+        self.add_run([])
+        self.assertIn("\nNo breakouts\n", self.daily_text())
+
+    def test_a_long_breakout_list_is_shortened(self):
+        self.add_run([f"S{i:02}.NS" for i in range(23)])
+        text = self.daily_text()
+        self.assertIn("23 breakouts: S00, ", text)
+        self.assertIn("S19 and 3 more\n", text)
+
+    def test_the_portfolios_are_sent_even_if_the_run_cannot_be_read(self):
+        with patch.object(phone.database, "finished_runs", side_effect=RuntimeError("boom")), \
+                self.assertLogs(phone.logger, "WARNING"):
+            self.assertEqual(self.daily_text(), "portfolios")
 
     def test_a_problem_is_reported_once_a_day(self):
         with patch.object(phone, "send", return_value=True) as send:
